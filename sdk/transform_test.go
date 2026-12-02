@@ -179,7 +179,10 @@ func TestTransformIsLazy(t *testing.T) {
 		t.Fatalf("Transform ran %d times before iteration started", calls)
 	}
 
-	for range data.Records {
+	for _, err := range data.Records {
+		if err != nil {
+			t.Fatalf("reading: %v", err)
+		}
 		break
 	}
 	if calls != 1 {

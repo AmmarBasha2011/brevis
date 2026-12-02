@@ -92,7 +92,7 @@ func gatewayLock(gateway string) int64 {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte("gateway-publish\x00"))
 	_, _ = h.Write([]byte(gateway))
-	return int64(h.Sum64())
+	return int64(h.Sum64()) // #nosec G115 -- an advisory-lock key: wrapping into the negatives is fine, only equality matters
 }
 
 // publishStream stores one stream's configuration and its current row, and

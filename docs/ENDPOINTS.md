@@ -158,6 +158,41 @@ the key, so an environment dump hands nobody a way in. Several lines per
 tenant is how a key rotates. The list is read once at start; a malformed or
 repeated line refuses to start, by line number, never quoted.
 
+### Keys from the console
+
+Keys can also be minted in the console (account menu, **Tokens**) instead of an
+environment variable, and the API fetches them from the engine:
+
+```yaml
+name: metrics-api            # required with tokens_from; at most 128 bytes
+listen:
+  auth:
+    type: bearer
+    tokens_from: http://brevis-api:8080   # the engine's in-cluster address
+    token_from: BREVIS_INTERNAL_TOKEN     # the variable holding the engine's service bearer
+    # keys_from: BREVIS_API_KEYS          # optional now; both sources are accepted
+```
+
+- `name` is the owner the engine files this API's tokens under, so it must be
+  the same name the pods announce as `brevis.sh/metrics-name`
+  ([`OBSERVABILITY.md`](OBSERVABILITY.md)). The engine needs
+  `BREVIS_INTERNAL_TOKEN` set (32+ characters) to serve the list; without it
+  the endpoint is a 404 and the sync fails.
+- `tokens_from` should be an https address (or an in-cluster one behind mTLS): the service bearer and the token hashes travel on it. `BREVIS_INTERNAL_TOKEN` is shared by every gateway and SQL API that fetches tokens, so whoever holds it can read every service's token hashes (not the secrets) and report syncs for any service: keep its Secret scoped to those pods.
+- The list is refreshed every 30 seconds, so a revoked key stops working within
+  that. When the engine is unreachable the **last list is kept**, however long
+  it takes: revoking needs the engine, so an outage hides no revocation. A
+  process that starts while the engine is down starts with its environment keys
+  only (never open), and refuses console keys until the first refresh; before
+  serving it waits up to 5 seconds for that first one.
+- Console keys are stored as hashes, bound to the tenant chosen in the console,
+  and the secret is shown once, at creation or rotation.
+
+**Environment-variable keys (`keys_from`) keep working in this release. The
+next release deprecates them, targeted for January 2027**; nothing warns about
+them yet. To migrate: create a console key, hand it to the caller, remove the
+environment key.
+
 - **The tenant is the key's.** It is bound into every query as
   `{{ tenant }}`, a caller cannot send one (`?tenant=` is a 400), and an
   endpoint's SQL must use it **outside every condition** — a filter inside
@@ -343,7 +378,13 @@ On `metrics.addr` only: `brevis_sql_api_requests_total{endpoint,status}`,
 `rows_total`, `bytes_billed_total`, `cache_requests_total{endpoint,result}`,
 and `request_seconds` / `warehouse_seconds` histograms — written by hand, as
 `brevis-sql serve`'s are, because the client library is over both of this
-module's ceilings. **No tenant in any label**, and unauthorized requests are
+module's ceilings. Per token, when the console manages them:
+`brevis_token_requests_total{token,outcome}` (`ok`, `refused`, `error`) and
+`brevis_token_request_seconds{token}`, plus `brevis_tokens_refresh_ok` and
+`brevis_tokens_list_age_seconds` for the sync. `token` is the console's token
+id (`env` for every environment key together, `unknown` for a key nobody
+issued, so guessing creates no series).
+**No tenant in any label**, and unauthorized requests are
 counted under `endpoint="-"`, never by the path they guessed. Hooks add
 `hook_total{endpoint,hook,outcome}` — `ok`, `refused`, `error`, `panic`,
 `oversize`, a closed set and never an error's text — and `hook_seconds`,

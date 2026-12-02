@@ -2,6 +2,7 @@ import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { useT } from "../i18n";
 import { Icon } from "./icon";
+import { backdropClose } from "./backdrop";
 
 // A link to a drawer written before its id was English still opens it. shortcut: bookmarks and shared links from
 // releases before 0.43 name `#publicar` (publish) and `#novo` (new); drop this table when those links are history.
@@ -121,7 +122,7 @@ export function Drawer({
       aria-labelledby={titleId}
       onClose={closed}
       onKeyDown={trap}
-      onClick={(e) => e.target === ref.current && ref.current?.close()}
+      {...backdropClose(() => ref.current?.close())}
       style={plain ? undefined : { width: `min(${width}px, 100vw)` }}
       className={
         plain

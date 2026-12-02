@@ -131,3 +131,17 @@ func TestTheListenFlagsOverrideTheFile(t *testing.T) {
 		t.Error("empty flags changed the addresses")
 	}
 }
+
+func TestTheBannerNeverCallsAnAPIWithConsoleTokensOpen(t *testing.T) {
+	var out bytes.Buffer
+	authBanner(&out, "engine:8080", 0, 0)
+	if strings.Contains(out.String(), "NO AUTHENTICATION") || !strings.Contains(out.String(), "console tokens from engine:8080") ||
+		!strings.Contains(out.String(), "30s") {
+		t.Errorf("banner: %q", out.String())
+	}
+	out.Reset()
+	authBanner(&out, "", 0, 0)
+	if !strings.Contains(out.String(), "NO AUTHENTICATION") {
+		t.Errorf("an open API must say so: %q", out.String())
+	}
+}

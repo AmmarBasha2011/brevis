@@ -46,7 +46,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: alert
-          image: brevissh/brevis:0.46.1-worker
+          image: brevissh/brevis:0.47.0-worker
           args: ["alert", "--interval", "1s", "--max-attempts", "6"]
           ports:
             - {name: metrics, containerPort: 9090}

@@ -222,7 +222,8 @@ func TestEventsStreamEndsWhenTheSessionStopsValidating(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { _, err := io.ReadAll(r); done <- err }()
 	select {
-	case <-done:
+	case err := <-done:
+		_ = err // how the stream ended does not matter here, only that it did
 	case <-time.After(3 * time.Second):
 		t.Fatal("the stream stayed open after the session stopped validating")
 	}

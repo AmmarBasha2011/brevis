@@ -226,3 +226,31 @@ func TestStreamHealthFromTheSource(t *testing.T) {
 		t.Errorf("detail: %v", h)
 	}
 }
+
+func TestTheTokensMetricsEndpointAnswersPerToken(t *testing.T) {
+	if code, body := dataJSON(t, dataUI(catalogFake{}), "GET", "/api/metrics/tokens", "", ""); code != http.StatusOK || body["configured"] != false {
+		t.Fatalf("not configured: %d %v", code, body)
+	}
+	srv := metricsServer(t, func(n int) string {
+		return "# TYPE brevis_token_requests_total counter\n" +
+			"brevis_token_requests_total{token=\"tok_a\",outcome=\"ok\"} " + strings.Repeat("1", n) + "\n" +
+			"brevis_token_requests_total{token=\"env\",outcome=\"refused\"} " + strings.Repeat("1", n) + "\n"
+	})
+	ui := dataUI(catalogFake{}).WithMetrics(scraped(t, metrics.Gateway, "edge", srv.URL))
+	code, body := dataJSON(t, ui, "GET", "/api/metrics/tokens?minutes=5", "", "")
+	ents, _ := body["entities"].([]any)
+	if code != http.StatusOK || body["configured"] != true || len(ents) != 2 {
+		t.Fatalf("%d %v", code, body)
+	}
+	e := ents[0].(map[string]any)
+	if e["token"] != "env" || e["owner"] != "edge" || e["present"] != true || e["ratePerMin"].(map[string]any)["refused"] == nil {
+		t.Fatalf("%v", e)
+	}
+	if code, _ := dataJSON(t, ui, "GET", "/api/metrics/tokens?minutes=9999", "", ""); code != http.StatusBadRequest {
+		t.Errorf("window cap = %d", code)
+	}
+	st := &fpStore{fp: map[metrics.Kind]string{metrics.Tokens: "t1"}}
+	if fp, err := api.WithMetricsTopics(nil, st)(events.MetricsTokens).Fingerprint(context.Background()); err != nil || fp != "t1" {
+		t.Errorf("topic: %q %v", fp, err)
+	}
+}

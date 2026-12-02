@@ -877,7 +877,10 @@ func TestAShutdownWhileARunFinishesDoesNotStrandTheItem(t *testing.T) {
 	finished := make(chan error, 1)
 	go func() { finished <- d.Run(ctx) }()
 	select {
-	case <-finished:
+	case err := <-finished:
+		if err != nil {
+			t.Fatalf("Run: %v", err)
+		}
 	case <-time.After(20 * time.Second):
 		t.Fatal("Run never returned")
 	}

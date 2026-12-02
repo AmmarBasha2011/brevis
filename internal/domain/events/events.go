@@ -20,6 +20,10 @@ const (
 
 	EndpointsPublished   Kind = "endpoints.published"
 	EndpointsUnpublished Kind = "endpoints.unpublished"
+
+	TokenCreated Kind = "token.created"
+	TokenRotated Kind = "token.rotated"
+	TokenRevoked Kind = "token.revoked"
 )
 
 // Source is where an event comes from, which is what the feed filters by.
@@ -29,6 +33,7 @@ const (
 	FromWorkflow Source = "workflow"
 	FromStream   Source = "stream"
 	FromEndpoint Source = "endpoint"
+	FromToken    Source = "token"
 )
 
 var sources = map[Kind]Source{
@@ -46,6 +51,10 @@ var sources = map[Kind]Source{
 
 	EndpointsPublished:   FromEndpoint,
 	EndpointsUnpublished: FromEndpoint,
+
+	TokenCreated: FromToken,
+	TokenRotated: FromToken,
+	TokenRevoked: FromToken,
 }
 
 // Kinds is every kind this version knows, in a fixed order.
@@ -54,6 +63,7 @@ var Kinds = []Kind{
 	RunStarted, RunSucceeded, RunFailed, RunCanceled,
 	StreamPublished, GatewayUnpublished,
 	EndpointsPublished, EndpointsUnpublished,
+	TokenCreated, TokenRotated, TokenRevoked,
 }
 
 // SourceOf is the source of k. A kind this version does not know -- written

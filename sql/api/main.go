@@ -107,11 +107,11 @@ func run(args []string, hooks *Hooks, out, errOut io.Writer) int {
 		// WHOLE OR NOT AT ALL: written beside and renamed, so a publish that
 		// reads the file never reads half of one.
 		tmp := *outFile + ".partial"
-		if err := os.WriteFile(tmp, manifest, 0o644); err != nil { // #nosec G306 -- a manifest names variables, never credentials
+		if err := os.WriteFile(tmp, manifest, 0o644); err != nil { // #nosec G306 G703 -- the -out path the operator typed; a manifest names variables, never credentials
 			_, _ = fmt.Fprintln(errOut, err)
 			return 1
 		}
-		if err := os.Rename(tmp, *outFile); err != nil {
+		if err := os.Rename(tmp, *outFile); err != nil { // #nosec G703 -- the -out path the operator typed
 			_, _ = fmt.Fprintln(errOut, err)
 			return 1
 		}
@@ -210,15 +210,8 @@ func serve(cfg *api.Config, out io.Writer) error {
 	}
 	_, _ = fmt.Fprintf(out, "brevis-sql-api %s on %s, %d endpoint(s) on connection %s\n",
 		cfg.Name, cfg.Listen.Addr, len(cfg.Endpoints), cfg.Connection)
-	if keys, tenants := h.Keys(); keys > 0 {
-		_, _ = fmt.Fprintf(out, "  %d key(s) for %d tenant(s); each request reads as its key's tenant\n",
-			keys, tenants)
-	} else {
-		// SAID OUT LOUD, the way `serve` says "no token": open is a state
-		// somebody should be able to see without reading the file.
-		_, _ = fmt.Fprintf(out, "  NO AUTHENTICATION (BREVIS_ENV=%s): every request reads as tenant %q\n",
-			api.EnvLocal, api.LocalTenant)
-	}
+	keys, tenants := h.Keys()
+	authBanner(out, h.TokensFrom(), keys, tenants)
 	for _, e := range cfg.Endpoints {
 		if e.Tenant == "none" {
 			// AND EVERY ENDPOINT THAT IGNORES THE TENANT, BY NAME. It was a
@@ -242,6 +235,8 @@ func serve(cfg *api.Config, out io.Writer) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	h.Prime(ctx)
+	go h.Run(ctx)
 	failed := make(chan error, 2)
 	go func() { failed <- srv.ListenAndServe() }()
 	if cfg.Metrics.Addr != "" {
@@ -265,4 +260,24 @@ func serve(cfg *api.Config, out io.Writer) error {
 		return err
 	}
 	return nil
+}
+
+// authBanner says who may read, said out loud: open is a state somebody should
+// be able to see without reading the file. With console tokens the list is
+// not known until the first sync, so it never claims the API is open.
+func authBanner(out io.Writer, tokensFrom string, keys, tenants int) {
+	if tokensFrom != "" {
+		_, _ = fmt.Fprintf(out, "  console tokens from %s, refreshed every %s, next to %d environment key(s)\n",
+			tokensFrom, api.TokensEvery, keys)
+		return
+	}
+	if keys > 0 {
+		_, _ = fmt.Fprintf(out, "  %d key(s) for %d tenant(s); each request reads as its key's tenant\n",
+			keys, tenants)
+	} else {
+		// SAID OUT LOUD, the way `serve` says "no token": open is a state
+		// somebody should be able to see without reading the file.
+		_, _ = fmt.Fprintf(out, "  NO AUTHENTICATION (BREVIS_ENV=%s): every request reads as tenant %q\n",
+			api.EnvLocal, api.LocalTenant)
+	}
 }

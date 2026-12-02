@@ -150,7 +150,7 @@ func endpointsLock(api string) int64 {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte("endpoints-publish\x00"))
 	_, _ = h.Write([]byte(api))
-	return int64(h.Sum64())
+	return int64(h.Sum64()) // #nosec G115 -- an advisory-lock key: wrapping into the negatives is fine, only equality matters
 }
 
 // Unpublish removes a decommissioned API, reporting how many endpoints went.

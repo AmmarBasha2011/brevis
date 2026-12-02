@@ -53,10 +53,23 @@ template:
   metadata:
     annotations:
       brevis.sh/metrics-kind: gateway        # or: endpoints (a brevis-sql-api)
-      brevis.sh/metrics-name: zarv_ingestion # the gateway's `name:`, or the API's name as the console lists it
+      brevis.sh/metrics-name: zarv_ingestion # must equal the gateway's `name:`, or the API's `name:` as the console lists it
       brevis.sh/metrics-port: "9090"         # optional, its `metrics.addr` port; default 9090
       brevis.sh/metrics-path: /metrics       # optional; default /metrics
 ```
+
+`brevis.sh/metrics-name` **is the owner of that service's API tokens**: it must
+equal the service's `name:` exactly, because the engine files the tokens the
+console mints under that name and the collector files the per-token traffic
+under the same one. A mismatch shows the traffic of one service on another's
+tokens (or none).
+
+The same scrape carries the services' per-token series, `brevis_token_requests_total{token,outcome}`
+and `brevis_token_request_seconds{token}`; the collector stores them as the
+`tokens` kind, keyed by token id, so they never appear as streams or endpoints
+and the console's Tokens page reads them. `brevis_tokens_refresh_ok` and
+`brevis_tokens_list_age_seconds` say whether the service's token list is
+fresh; the page warns after 2 minutes without a refresh.
 
 How it works, and what follows from it:
 

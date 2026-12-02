@@ -37,7 +37,10 @@ func TestRetryOn429(t *testing.T) {
 	}
 
 	count := 0
-	for range lines {
+	for _, err := range lines {
+		if err != nil {
+			t.Fatalf("reading: %v", err)
+		}
 		count++
 	}
 
@@ -96,7 +99,10 @@ func TestRetryAfterHeader(t *testing.T) {
 		t.Fatalf("NDJSON() error: %v", err)
 	}
 
-	for range lines {
+	for _, err := range lines {
+		if err != nil {
+			t.Fatalf("reading after the retry: %v", err)
+		}
 	}
 
 	// Should have waited at least ~1 second due to Retry-After
@@ -415,7 +421,14 @@ func TestTotalTimeoutStopsTheWalk(t *testing.T) {
 	if err != nil {
 		t.Fatalf("JSON: %v", err)
 	}
-	for range lines {
+	var stopped error
+	for _, err := range lines {
+		if err != nil {
+			stopped = err
+		}
+	}
+	if stopped == nil {
+		t.Error("the walk ended without an error; TotalTimeout should have cut it short")
 	}
 
 	if d := time.Since(start); d > 2*time.Second {

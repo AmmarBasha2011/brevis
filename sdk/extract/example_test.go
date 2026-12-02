@@ -36,7 +36,11 @@ func ExampleCSV_noHeader() {
 		URL:      "https://example.gov/headerless.csv",
 		NoHeader: true,
 	}, nil)
-	for env := range lines {
+	for env, err := range lines {
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
 		fmt.Println(env.Payload)
 	}
 }
@@ -65,7 +69,11 @@ func ExampleNDJSON_resilient() {
 	}
 
 	lines, _ := extract.NDJSON(context.Background(), source, reading)
-	for range lines {
+	for _, err := range lines {
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
 	}
 }
 
@@ -76,7 +84,11 @@ func ExampleNDJSON_pagination() {
 		FollowLinks: true,
 		MaxPages:    50,
 	}, nil)
-	for range lines {
+	for _, err := range lines {
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
 	}
 }
 
@@ -88,7 +100,11 @@ func ExampleJSON_cursor() {
 		CursorKey: "next_page",
 		DataKey:   "results",
 	}, nil)
-	for range lines {
+	for _, err := range lines {
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
 	}
 }
 
@@ -97,7 +113,11 @@ func ExampleXML() {
 	lines, _ := extract.XML(context.Background(), core.Source{
 		URL: "https://example.gov/feed.xml",
 	}, nil)
-	for env := range lines {
+	for env, err := range lines {
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
 		fmt.Println(env.Payload)
 	}
 }

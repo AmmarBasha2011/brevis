@@ -349,6 +349,10 @@
     "hostTokenSecret": {
       "type": "string",
       "description": "Secret with key `token`, sent to every agent."
+    },
+    "internalTokenSecret": {
+      "type": "string",
+      "description": "Secret with key `token` (32+ characters): the bearer of /api/internal/tokens. Empty turns the endpoint off."
     }
   },
   "additionalProperties": false

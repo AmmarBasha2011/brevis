@@ -140,7 +140,7 @@ func recentEventsQuery(q EventQuery) (string, []any, error) {
 		stored = append(stored, string(k))
 	}
 	withRuns := q.Source == "" || q.Source == events.FromWorkflow
-	if q.Source != "" && q.Source != events.FromWorkflow && q.Source != events.FromStream && q.Source != events.FromEndpoint {
+	if q.Source != "" && q.Source != events.FromWorkflow && q.Source != events.FromStream && q.Source != events.FromEndpoint && q.Source != events.FromToken {
 		return "", nil, fmt.Errorf("unknown source %q", q.Source)
 	}
 

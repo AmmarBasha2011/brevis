@@ -52,6 +52,13 @@ spec:
             {{- include "brevis.databaseEnv" . | nindent 12 }}
             {{- include "brevis.authEnv" . | nindent 12 }}
             {{- include "brevis.commonEnv" . | nindent 12 }}
+            {{- if .Values.internalTokenSecret }}
+            # The bearer the gateways and SQL APIs fetch their API tokens with.
+            # Only this Deployment serves that endpoint, so only it gets the key.
+            - name: BREVIS_INTERNAL_TOKEN
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.internalTokenSecret }}, key: token}
+            {{- end }}
           # /health does not touch the database and /ready does. A liveness
           # probe that depended on the database would restart the API during a
           # Postgres failover, which only makes an outage longer.

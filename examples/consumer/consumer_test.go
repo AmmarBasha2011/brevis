@@ -173,7 +173,10 @@ func TestAConsumerTurnsThePreviewOnAndPicksWhere(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
-	for range data.Records {
+	for _, err := range data.Records {
+		if err != nil {
+			t.Fatalf("reading: %v", err)
+		}
 	}
 
 	if out.Len() == 0 {
@@ -192,7 +195,10 @@ func TestAConsumerReadsTheSizeOfWhatWasExtracted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
-	for range data.Records {
+	for _, err := range data.Records {
+		if err != nil {
+			t.Fatalf("reading: %v", err)
+		}
 	}
 
 	if data.Stats().Bytes <= 0 {

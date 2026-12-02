@@ -3,7 +3,8 @@ import { useConfig } from "../api/session";
 import { useT } from "../i18n";
 import { Icon } from "../ui/icon";
 import { Ghost } from "../ui/skeleton";
-import { groups, metaFor, projectsSection, useCurrentCrumb } from "./nav";
+import { PrefsBar } from "./prefs-bar";
+import { groups, metaFor, projectsSection, tokensSection, useCurrentCrumb } from "./nav";
 import { setDrawer, useDrawerOpen } from "./prefs";
 
 // Where the page is: the section's group, the section, and the page's own name
@@ -17,7 +18,7 @@ export function Topbar() {
   const meta = metaFor(pathname);
 
   let group = "";
-  let section = meta?.section === projectsSection.key ? projectsSection : undefined;
+  let section = [projectsSection, tokensSection].find((s) => s.key === meta?.section);
   if (!section) {
     for (const g of groups(sql)) {
       const s = g.sections.find((x) => x.key === meta?.section);
@@ -33,7 +34,7 @@ export function Topbar() {
   const waiting = !!meta?.detail && !meta.unnamed && !crumb;
 
   return (
-    <header className="app-topbar flex h-13 shrink-0 items-center gap-3 border-b border-line-soft px-4 min-[860px]:px-6">
+    <header className="app-topbar relative z-20 flex h-13 shrink-0 items-center gap-3 border-b border-line-soft px-4 min-[860px]:px-6">
       <button
         type="button"
         data-drawer-open
@@ -76,6 +77,7 @@ export function Topbar() {
           )}
         </nav>
       )}
+      <PrefsBar />
     </header>
   );
 }

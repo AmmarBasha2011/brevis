@@ -164,7 +164,7 @@ func publish(v any) error {
 	if err != nil {
 		return fmt.Errorf("encoding the result: %w", err)
 	}
-	if err := os.WriteFile(path, b, 0o644); err != nil {
+	if err := os.WriteFile(path, b, 0o644); err != nil { // #nosec G703 G306 -- BREVIS_OUTPUT, the path the engine hands its own container
 		return fmt.Errorf("writing %s: %w", path, err)
 	}
 	return nil

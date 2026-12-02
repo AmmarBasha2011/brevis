@@ -7,6 +7,7 @@ import { Icon } from "../ui/icon";
 import { openDialog, useOpenDialog } from "./dialogs";
 import { Kbd } from "./kbd";
 import { chooseLang, toggleTheme } from "./prefs";
+import { backdropClose } from "../ui/backdrop";
 
 // The command palette: a native <dialog> opened on Cmd/Ctrl-K, filled from
 // GET /api/palette (fetched on the first open, filtered here). Ranked, not
@@ -143,7 +144,7 @@ export function Palette() {
         (returnTo.current as HTMLElement | null)?.focus?.();
         returnTo.current = null;
       }}
-      onClick={(e) => e.target === dialog.current && openDialog(null)}
+      {...backdropClose(() => openDialog(null))}
     >
       <div className="flex items-center gap-2 border-b border-line-soft px-3">
         <span className="text-muted">

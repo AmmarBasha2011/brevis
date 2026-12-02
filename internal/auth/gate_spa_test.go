@@ -25,6 +25,8 @@ func TestOnlyTheLoginScreensPathsAreOpenWithNoSession(t *testing.T) {
 	open := map[string]string{
 		"/login": "GET", "/static/index-abc.js": "GET", "/static/x/y.css": "GET", "/assets/app.css": "GET",
 		"/api/config": "GET", "/api/messages": "GET", "/api/login": "POST", "/api/logout": "POST",
+		// Its handler checks its own bearer: the gateways have no session.
+		"/api/internal/tokens": "POST",
 	}
 	for p, m := range open {
 		gate.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(m, p, nil))
@@ -36,7 +38,7 @@ func TestOnlyTheLoginScreensPathsAreOpenWithNoSession(t *testing.T) {
 	*arrived = nil
 	for _, p := range []string{
 		"/", "/runs", "/login/x", "/loginx", "/static", "/index.html", "/logout", "/app", "/app/login", "/app/assets/x.js",
-		"/api/session", "/api/loginx", "/api/config/x", "/api/projects", "/api/release", "/api/runs/1/graph",
+		"/api/session", "/api/loginx", "/api/internal", "/api/internal/tokens/x", "/api/internal/tokensx", "/api/config/x", "/api/projects", "/api/release", "/api/runs/1/graph",
 	} {
 		rec := httptest.NewRecorder()
 		gate.ServeHTTP(rec, httptest.NewRequest("GET", p, nil))

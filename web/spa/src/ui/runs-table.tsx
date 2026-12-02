@@ -5,6 +5,7 @@ import { linkClass } from "./card";
 import { useAgo, useBrief, useNumbers } from "./format";
 import { Logos } from "./logo";
 import { RetryMark, Status, runKind } from "./status";
+import { backdropClose } from "./backdrop";
 
 /** A run as /api/overview and /api/runs send it. */
 export type RunRow = {
@@ -44,6 +45,7 @@ function ErrorDialog({ run, onClose }: { run: RunRow | null; onClose: () => void
     <dialog
       ref={ref}
       onClose={onClose}
+      {...backdropClose(() => ref.current?.close())}
       aria-labelledby="rt-err-title"
       className="w-[min(680px,92vw)] rounded-card border border-line bg-surface p-0 text-ink shadow-warm backdrop:bg-ink/40 backdrop:backdrop-blur-[2px]"
     >

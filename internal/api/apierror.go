@@ -48,6 +48,12 @@ const (
 	codeInvalidTopics      apiCode = "invalid_topics" // GET /api/events
 	codeBusy               apiCode = "busy"           // GET /api/events: no room for another stream
 
+	// The Tokens page (tokens_api.go).
+	codeTokensNeedLogin apiCode = "tokens_need_login" // an open console has no operator to answer for a token
+	codeTokenNotFound   apiCode = "token_not_found"
+	codeTokenRevoked    apiCode = "token_revoked" // rotating a token that was revoked
+	codeTokenInvalid    apiCode = "token_invalid" // a name, kind, owner, tenant or grace the request may not have
+
 	// Try it on an endpoint (POST .../call): why a call brought nothing back. A failure of none of
 	// these kinds is codeRunFailed with the error's own text as `detail`.
 	codeEndpointNotConfigured apiCode = "endpoint_not_configured"

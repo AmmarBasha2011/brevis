@@ -24,6 +24,7 @@ import { Status, runKind } from "../ui/status";
 import { TabBar } from "../ui/tab-bar";
 import { YearOfRuns } from "./workflow-calendar";
 import { ErrorText } from "../api/errors";
+import { backdropClose } from "../ui/backdrop";
 
 // The graph's chunk (React Flow) loads only when the graph is drawn.
 const Dag = lazy(() => import("../ui/dag/dag"));
@@ -461,7 +462,7 @@ function About({ slug, text }: { slug: string; text: string }) {
       >
         ?
       </button>
-      <dialog ref={dialog} className="w-[min(680px,92vw)] rounded-card border border-line bg-surface p-0 text-ink shadow-warm backdrop:bg-ink/40 backdrop:backdrop-blur-[2px]">
+      <dialog ref={dialog} {...backdropClose(() => dialog.current?.close())} className="w-[min(680px,92vw)] rounded-card border border-line bg-surface p-0 text-ink shadow-warm backdrop:bg-ink/40 backdrop:backdrop-blur-[2px]">
         <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-4">
           <div className="min-w-0">
             <p className="text-[11.5px] text-muted">{t("workflow.purpose.label")}</p>

@@ -1,10 +1,13 @@
 package gateway
 
 import (
+	"crypto/sha256"
 	"crypto/subtle"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
+	"regexp"
 	"strings"
 )
 
@@ -27,6 +30,13 @@ type Auth struct {
 	// `secrets:` follows in a workflow and for the same reason: the file is in
 	// git.
 	KeysFrom string `yaml:"keys_from"`
+
+	// TokensFrom is the engine's base URL. Set, the gateway also accepts the
+	// tokens managed in the console, fetched from the engine every 30
+	// seconds; KeysFrom is then optional. TokenFrom names the ENVIRONMENT
+	// VARIABLE holding the service bearer the engine wants for that.
+	TokensFrom string `yaml:"tokens_from"`
+	TokenFrom  string `yaml:"token_from"`
 }
 
 const AuthBearer = "bearer"
@@ -65,9 +75,17 @@ func communication() (string, error) {
 		v, CommunicationInternal, CommunicationExternal, EnvLocal)
 }
 
-func (a *Auth) check(env, communication string) error {
+// check refuses a half-configured auth. `name` is the OWNER the engine files
+// this gateway's console tokens under.
+func (a *Auth) check(env, communication, name string) error {
 	switch a.Type {
 	case "":
+		if strings.TrimSpace(a.TokensFrom) != "" || strings.TrimSpace(a.TokenFrom) != "" {
+			// Console tokens with no type would be read as no auth at all, and
+			// the door would be open while the file says it is not.
+			return fmt.Errorf("`listen.auth.tokens_from` is set and `type` is not: " +
+				"declare `type: bearer`, or the gateway would be open")
+		}
 		if env != EnvLocal && communication != CommunicationInternal {
 			return fmt.Errorf("BREVIS_ENV=%s requires `listen.auth`: an ingestion "+
 				"endpoint with no authentication is an open relay on somebody's "+
@@ -77,6 +95,23 @@ func (a *Auth) check(env, communication string) error {
 		}
 		return nil
 	case AuthBearer:
+		if strings.TrimSpace(a.TokensFrom) != "" {
+			if strings.TrimSpace(name) == "" {
+				return fmt.Errorf("`listen.auth.tokens_from` is set and `name` is empty: the " +
+					"engine knows this gateway's tokens by its name")
+			}
+			if len(name) > maxSyncName {
+				return fmt.Errorf("`name` is longer than %d bytes, which the engine refuses as an owner", maxSyncName)
+			}
+			if u, err := url.Parse(a.TokensFrom); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				return fmt.Errorf("`listen.auth.tokens_from` is not an http(s) URL")
+			}
+			if strings.TrimSpace(a.TokenFrom) == "" {
+				return fmt.Errorf("`listen.auth.tokens_from` is set and `token_from` is empty: " +
+					"it names the environment variable holding the engine's service token")
+			}
+			return nil
+		}
 		if strings.TrimSpace(a.KeysFrom) == "" {
 			// Half configured is worse than nothing: whoever wrote `bearer`
 			// believes they closed the door.
@@ -89,11 +124,30 @@ func (a *Auth) check(env, communication string) error {
 	return fmt.Errorf("`listen.auth.type` is %q (use %s)", a.Type, AuthBearer)
 }
 
+// entry is one accepted key: its hash, and the token id it counts under.
+type entry struct {
+	id   string
+	hash [sha256.Size]byte
+}
+
+// ring is every key accepted now: the environment's and the engine's. Several
+// entries may share an id (a rotation).
+type ring []entry
+
+// envTokenID labels every key that came from the environment.
+const envTokenID = "env"
+
+// tenantShape is what the engine's ids and tenants look like: never something
+// that needs quoting in a log line or a label.
+var tenantShape = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
+
 // keys reads the accepted keys out of the environment at START, not per
 // request: a key list that changes under a running process is a door that opens
-// without anybody deciding it should.
-func (a Auth) keys() ([]string, error) {
-	if a.Type == "" {
+// without anybody deciding it should. They are hashed here, so the ring holds
+// no plaintext. The list that does change is the console's, and only when an
+// operator acts there.
+func (a Auth) keys() (ring, error) {
+	if a.Type == "" || (a.KeysFrom == "" && a.TokensFrom != "") {
 		return nil, nil
 	}
 	raw, set := os.LookupEnv(a.KeysFrom)
@@ -101,10 +155,10 @@ func (a Auth) keys() ([]string, error) {
 		return nil, fmt.Errorf("`listen.auth.keys_from` names %s and it is empty, so "+
 			"every request would be refused", a.KeysFrom)
 	}
-	var out []string
+	var out ring
 	for _, k := range strings.Split(raw, ",") {
 		if k = strings.TrimSpace(k); k != "" {
-			out = append(out, k)
+			out = append(out, entry{id: envTokenID, hash: sha256.Sum256([]byte(k))})
 		}
 	}
 	if len(out) == 0 {
@@ -113,19 +167,20 @@ func (a Auth) keys() ([]string, error) {
 	return out, nil
 }
 
-// guard wraps a handler with the bearer check. A nil key list is open.
+// guard wraps a handler with the bearer check. An empty ring turns away every
+// request: whether the gateway is open is decided where it is built, never
+// here.
 //
 // `refused` is called with the request's path when one is turned away. A
 // callback and not a *Metrics, because this file knows nothing about
 // instruments, and the resolution it would need -- which path is which
-// stream -- belongs to the Server that owns the config.
-func guard(keys []string, next http.Handler, refused func(path string)) http.Handler {
-	if len(keys) == 0 {
-		return next
-	}
+// stream -- belongs to the Server that owns the config. `matched` is told the
+// id of the token that got a request in.
+func guard(keys func() ring, next http.Handler, refused func(path string), matched func(w http.ResponseWriter, id string)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || !accepted(keys, strings.TrimSpace(token)) {
+		token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		id, known := match(keys(), strings.TrimSpace(token))
+		if !bearer || !known {
 			if refused != nil {
 				refused(r.URL.Path)
 			}
@@ -135,17 +190,26 @@ func guard(keys []string, next http.Handler, refused func(path string)) http.Han
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
+		if matched != nil {
+			matched(w, id)
+		}
 		next.ServeHTTP(w, r)
 	})
 }
 
-// accepted compares in constant time, and compares against EVERY key rather
-// than returning on the first match: an early return leaks which prefix was
-// right through timing.
-func accepted(keys []string, token string) bool {
-	var ok int
-	for _, k := range keys {
-		ok |= subtle.ConstantTimeCompare([]byte(k), []byte(token))
+// match finds the token a presented key belongs to. It compares against EVERY
+// entry in constant time rather than returning on the first match: an early
+// return leaks which prefix was right through timing.
+func match(keys ring, token string) (id string, ok bool) {
+	sum := sha256.Sum256([]byte(token))
+	found := -1
+	for i, k := range keys {
+		if subtle.ConstantTimeCompare(k.hash[:], sum[:]) == 1 {
+			found = i
+		}
 	}
-	return ok == 1
+	if found < 0 {
+		return "", false
+	}
+	return keys[found].id, true
 }

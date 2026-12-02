@@ -895,3 +895,20 @@ afterwards.
 All three come together or none does. **Half-configured is a boot error**:
 whoever filled in the user believes they closed the door, and a warning in the
 log does not undo that belief.
+
+### API tokens
+
+The **Tokens** page (account menu → Tokens, only with a login) mints the keys
+that `brevis-sql-api` and the ingestion gateway accept: create (the secret is
+shown once), rotate (the old secret keeps working for a grace of none, 1 hour,
+24 hours or 7 days) and revoke (shown as pending until every service has
+confirmed the new list). A service whose list is older than 2 minutes is
+flagged as stale.
+
+| variable | |
+|---|---|
+| `BREVIS_INTERNAL_TOKEN` | 32+ characters, no surrounding whitespace (`openssl rand -base64 48`). Switches on `POST /api/internal/tokens`, which the services present it to; unset, that endpoint is a 404. Helm: `internalTokenSecret` (a Secret with key `token`) |
+
+The services point at the engine with `listen.auth.tokens_from` and
+`token_from`; see [`ENDPOINTS.md`](ENDPOINTS.md) and [`GATEWAY.md`](GATEWAY.md).
+`tokens_from` should be an https address (or an in-cluster one behind mTLS): the service bearer and the token hashes travel on it. `BREVIS_INTERNAL_TOKEN` is shared by every gateway and SQL API that fetches tokens, so whoever holds it can read every service's token hashes (not the secrets) and report syncs for any service: keep its Secret scoped to those pods.

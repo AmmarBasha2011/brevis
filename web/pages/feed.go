@@ -77,18 +77,26 @@ func eventSentence(k evkind.Kind) i18n.Msg {
 		return i18n.M("event.endpoints.published")
 	case evkind.EndpointsUnpublished:
 		return i18n.M("event.endpoints.unpublished")
+	case evkind.TokenCreated:
+		return i18n.M("event.token.created")
+	case evkind.TokenRotated:
+		return i18n.M("event.token.rotated")
+	case evkind.TokenRevoked:
+		return i18n.M("event.token.revoked")
 	}
 	return i18n.Msg{}
 }
 
-// sourceCode names where an event comes from: "workflow", "stream" or
-// "endpoint"; the app says it as the menu does (event.source.*).
+// sourceCode names where an event comes from: "workflow", "stream",
+// "endpoint" or "token"; the app says it as the menu does (event.source.*).
 func sourceCode(s evkind.Source) string {
 	switch s {
 	case evkind.FromStream:
 		return "stream"
 	case evkind.FromEndpoint:
 		return "endpoint"
+	case evkind.FromToken:
+		return "token"
 	}
 	return "workflow"
 }

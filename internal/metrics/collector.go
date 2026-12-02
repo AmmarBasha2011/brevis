@@ -8,6 +8,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -107,6 +108,11 @@ type covCell struct {
 type targetState struct {
 	Target
 	spec *spec
+	// tokens is the companion that takes the token series of this target's
+	// scrape, created by the first one that carries any: a pod that exports
+	// none has no tokens source and no tokens rows. parent is the other way,
+	// set on the companion, which has no loop of its own.
+	tokens, parent *targetState
 
 	// stop ends the target's scrape loop. retired is when the pod stopped being
 	// announced: the target keeps its history (a replica scaled down does not
@@ -153,7 +159,7 @@ func New(cfg Config) *Collector {
 		cfg.Log = slog.Default()
 	}
 	c := &Collector{cfg: cfg, client: cfg.Client, now: cfg.Now, log: cfg.Log, seq: map[Kind]*atomic.Uint64{
-		Gateway: new(atomic.Uint64), Endpoints: new(atomic.Uint64)}}
+		Gateway: new(atomic.Uint64), Endpoints: new(atomic.Uint64), Tokens: new(atomic.Uint64)}}
 	if c.now == nil {
 		c.now = time.Now
 	}
@@ -201,6 +207,20 @@ func (c *Collector) SetTargets(ts []Target) {
 	changed := map[Kind]bool{}
 	kept := c.targets[:0]
 	for _, t := range c.targets {
+		if p := t.parent; p != nil {
+			// Follows its parent: retired, revived and expired with it.
+			switch {
+			case p.retired.IsZero():
+				t.retired, t.prev = time.Time{}, nil
+			case t.retired.IsZero():
+				t.retired = p.retired
+				changed[t.Kind] = true
+			case now.Sub(t.retired) > Retention*time.Minute:
+				continue
+			}
+			kept = append(kept, t)
+			continue
+		}
 		_, live := want[t.key()]
 		switch {
 		case live:
@@ -249,7 +269,8 @@ const maxRetired = maxTargets
 func capRetired(ts []*targetState) []*targetState {
 	var retired []*targetState
 	for _, t := range ts {
-		if !t.retired.IsZero() {
+		// A tokens companion goes with its parent, never alone.
+		if !t.retired.IsZero() && t.parent == nil {
 			retired = append(retired, t)
 		}
 	}
@@ -260,6 +281,9 @@ func capRetired(ts []*targetState) []*targetState {
 	drop := make(map[*targetState]bool, len(retired)-maxRetired)
 	for _, t := range retired[:len(retired)-maxRetired] {
 		drop[t] = true
+		if t.tokens != nil {
+			drop[t.tokens] = true
+		}
 	}
 	out := ts[:0]
 	for _, t := range ts {
@@ -317,7 +341,7 @@ func (c *Collector) Run(ctx context.Context) {
 // start launches the target's loop. The caller holds c.mu; it does nothing
 // before Run (Run starts what is there) or after ctx ended.
 func (c *Collector) start(t *targetState) {
-	if c.runCtx == nil || c.runCtx.Err() != nil {
+	if c.runCtx == nil || c.runCtx.Err() != nil || t.parent != nil {
 		return
 	}
 	ctx, stop := context.WithCancel(c.runCtx)
@@ -347,16 +371,51 @@ func (c *Collector) scrape(ctx context.Context, t *targetState) {
 	t.lastTry = at
 	if errClass != "" {
 		t.lastErr = errClass
+		if t.tokens != nil {
+			t.tokens.lastTry, t.tokens.lastErr = at, errClass
+		}
 	} else {
-		t.lastErr, t.lastOK = "", at
-		t.ingest(samples, at, c.maxGap)
+		c.ingestAll(t, samples, at)
 	}
+	fed := t.tokens != nil
 	c.mu.Unlock()
 	c.seq[t.Kind].Add(1)
+	if fed {
+		c.seq[Tokens].Add(1)
+	}
 	if errClass != "" && ctx.Err() == nil {
 		// The target by owner name and the class; the URL never.
 		c.log.Debug("metrics scrape failed", "target", t.String(), "why", errClass)
 	}
+}
+
+// ingestAll folds one successful scrape into t and, when it carries console
+// token series, into t's tokens companion: one scrape feeds both kinds. The
+// caller holds c.mu.
+func (c *Collector) ingestAll(t *targetState, samples []Sample, at time.Time) {
+	t.lastErr, t.lastOK = "", at
+	hadBase, prevAt, prevStart := t.prev != nil, t.prevAt, t.prevStart
+	t.ingest(samples, at, c.maxGap)
+	if t.parent != nil {
+		return
+	}
+	if t.tokens == nil {
+		tok := specs[Tokens]
+		if !slices.ContainsFunc(samples, func(s Sample) bool { _, cl, _ := tok.classify(s); return cl != skip }) {
+			return
+		}
+		t.tokens = newTargetState(Target{Kind: Tokens, Owner: t.Owner, url: t.url})
+		t.tokens.parent = t
+		if hadBase {
+			// The pod was already being watched: its first token series are
+			// new and born at 0, as the parent's own would be, not a baseline.
+			t.tokens.prev, t.tokens.prevAt, t.tokens.prevStart = map[string]seriesVal{}, prevAt, prevStart
+		}
+		c.targets = append(c.targets, t.tokens)
+	}
+	k := t.tokens
+	k.lastTry, k.lastOK, k.lastErr = at, at, ""
+	k.ingest(samples, at, c.maxGap)
 }
 
 func (c *Collector) fetch(ctx context.Context, t *targetState) ([]Sample, string) {

@@ -32,7 +32,10 @@ func TestAFetcherLearnsOfTheStopAsSdkErrStopped(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Read: %v", err)
 	}
-	for range seq {
+	for _, err := range seq {
+		if err != nil {
+			t.Fatalf("reading: %v", err)
+		}
 		break
 	}
 	if !errors.Is(stop, sdk.ErrStopped) {

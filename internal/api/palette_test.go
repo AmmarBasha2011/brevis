@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"brevis.sh/brevis/internal/api"
+	"brevis.sh/brevis/internal/auth"
 	"brevis.sh/brevis/internal/branding"
 	"brevis.sh/brevis/internal/infrastructure/postgres"
 )
@@ -215,4 +216,30 @@ func TestThePaletteOffersToToggleTheTheme(t *testing.T) {
 		}
 	}
 	t.Errorf("no Actions › theme in %+v", items)
+}
+
+// THE TOKENS PAGE IS IN THE PALETTE ONLY FOR A LOGIN: the sidebar does not
+// list it, the account menu does, and an open console has no operator to
+// record, so it answers the page's "needs a sign-in" instead of the list.
+func TestThePaletteOffersTokensOnlyToAnOperator(t *testing.T) {
+	ask := func(operator string) []paletteItem {
+		ui := paletteUI().WithTokens(&tokensFake{})
+		mux := http.NewServeMux()
+		ui.Registrar(mux)
+		r := httptest.NewRequest(http.MethodGet, "/api/palette", nil)
+		r = r.WithContext(auth.IntoContext(r.Context(), operator))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, r)
+		var body struct{ Items []paletteItem }
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("the index is not JSON: %v", err)
+		}
+		return body.Items
+	}
+	if it := find(ask("ana"), "Sections", "{tokens.title}"); it == nil || it.Href != "/tokens" {
+		t.Errorf("an operator's index has no Tokens entry: %v", it)
+	}
+	if find(ask(""), "Sections", "{tokens.title}") != nil {
+		t.Error("an open console's index offers Tokens")
+	}
 }

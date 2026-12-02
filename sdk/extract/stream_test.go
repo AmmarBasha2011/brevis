@@ -119,7 +119,10 @@ func TestWhatAStreamReturnsAfterTheStopIsNotYielded(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Stream: %v", err)
 			}
-			for range seq {
+			for _, err := range seq {
+				if err != nil {
+					t.Fatalf("reading: %v", err)
+				}
 				break
 			}
 		})

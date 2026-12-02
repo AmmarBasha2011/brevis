@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -293,5 +294,161 @@ func TestNotConfigured(t *testing.T) {
 	var nilC *Collector
 	if nilC.Configured(Gateway) || nilC.Seq(Gateway) != 0 {
 		t.Fatal("nil collector")
+	}
+}
+
+// tokenExposition is what a gateway or SQL API with console tokens on adds to
+// its own series: counts per token id, "env" and "unknown", and a histogram.
+func tokenExposition(n float64) []Sample {
+	req := func(tok, outcome string, v float64) Sample {
+		return Sample{Name: "brevis_token_requests_total", Labels: map[string]string{"token": tok, "outcome": outcome}, Value: v}
+	}
+	le := func(tok, b string, v float64) Sample {
+		return Sample{Name: "brevis_token_request_seconds_bucket", Labels: map[string]string{"token": tok, "le": b}, Value: v}
+	}
+	return []Sample{
+		req("tok_a", "ok", 10*n), req("tok_a", "refused", n), req("tok_a", "error", 2*n),
+		req("env", "ok", 3*n), req("unknown", "refused", 4*n),
+		le("tok_a", "0.1", 5*n), le("tok_a", "+Inf", 13*n),
+		// Not a token series, and not a tenant either: skipped.
+		{Name: "brevis_tokens_refresh_ok", Value: 1},
+	}
+}
+
+func TestOneScrapeFeedsItsKindAndTheTokens(t *testing.T) {
+	c, ck := newTest("edge")
+	tg := c.targets[0]
+	ingest := func(s []Sample) {
+		tg.lastTry = ck.t
+		c.ingestAll(tg, s, ck.t)
+	}
+	ingest(append([]Sample{recv("a", 100)}, tokenExposition(1)...))
+	ck.t = t0.Add(5 * time.Second)
+	ingest(append([]Sample{recv("a", 130)}, tokenExposition(2)...))
+	// The first scrape of the pod was the baseline for both kinds, so the
+	// token counts are the second scrape's increase.
+
+	val(t, c, 30, 0) // the gateway's own kind is unchanged
+	s := c.Snapshot(Tokens, 5, nil)
+	if !s.Configured || len(s.Owners) != 1 || s.Owners[0].Name != "edge" {
+		t.Fatalf("owners: %+v", s.Owners)
+	}
+	if len(s.Entities) != 3 {
+		t.Fatalf("want tok_a, env and unknown, got %d entities", len(s.Entities))
+	}
+	a := find2(s.Entities, "tok_a")
+	if a == nil || a.Owner != "edge" {
+		t.Fatalf("tok_a: %+v", a)
+	}
+	for m, want := range map[string]float64{"ok": 10, "refused": 1, "error": 2} {
+		v := a.Values[m]
+		if got := v[len(v)-1]; got == nil || *got != want {
+			t.Errorf("tok_a %s = %v, want %v", m, got, want)
+		}
+	}
+	if find2(s.Entities, "env") == nil || find2(s.Entities, "unknown") == nil {
+		t.Error("env and unknown are rows of their own")
+	}
+	if c.Seq(Tokens) != 0 {
+		t.Error("seq moves on scrape(), not on ingestAll")
+	}
+	// The rows the store gets: one tokens row per token, owner = the pod's owner.
+	rows := map[string]MinuteRow{}
+	for _, m := range c.Export().Minutes {
+		if m.Kind == Tokens && m.Entity != "" {
+			rows[m.Entity] = m
+		}
+	}
+	if r := rows["tok_a"]; r.Owner != "edge" || len(r.Counts) != 3 || r.Counts[0] != 10 || r.Latency["0.1"] != 5 {
+		t.Errorf("tok_a row: %+v", r)
+	}
+}
+
+func TestAPodWithoutTokenSeriesHasNoTokensRows(t *testing.T) {
+	c, ck := newTest("edge")
+	tg := c.targets[0]
+	c.ingestAll(tg, []Sample{recv("a", 1)}, ck.t)
+	ck.t = t0.Add(5 * time.Second)
+	c.ingestAll(tg, []Sample{recv("a", 2)}, ck.t)
+	if c.Configured(Tokens) {
+		t.Error("tokens configured by a pod that exports none")
+	}
+	ex := c.Export()
+	for _, m := range ex.Minutes {
+		if m.Kind == Tokens {
+			t.Fatalf("empty tokens row: %+v", m)
+		}
+	}
+	for _, s := range ex.Sources {
+		if s.Kind == Tokens {
+			t.Fatalf("tokens source: %+v", s)
+		}
+	}
+}
+
+func TestTokenSeriesDoNotAppearAsStreamsOrEndpoints(t *testing.T) {
+	for _, k := range []Kind{Gateway, Endpoints} {
+		for _, s := range tokenExposition(1) {
+			if ent, cl, _ := specs[k].classify(s); cl != skip {
+				t.Errorf("%s took %s as %q", k, s.Name, ent)
+			}
+		}
+	}
+}
+
+func TestTokensFollowTheirPodsRetirement(t *testing.T) {
+	c, ck := newTest("edge")
+	tg := c.targets[0]
+	c.ingestAll(tg, tokenExposition(1), ck.t)
+	c.SetTargets(nil)
+	if c.Configured(Tokens) || c.Configured(Gateway) {
+		t.Fatal("a retired pod still counts as configured")
+	}
+	c.SetTargets([]Target{{Kind: Gateway, Owner: "edge", url: "http://x/metrics"}})
+	if !c.Configured(Tokens) {
+		t.Fatal("the pod is back and so are its tokens")
+	}
+}
+
+func TestATokensFirstRequestsOnAPodAreCounted(t *testing.T) {
+	c, ck := newTest("edge")
+	tg := c.targets[0]
+	c.ingestAll(tg, []Sample{recv("a", 100)}, ck.t) // baseline, no token series yet
+	ck.t = t0.Add(5 * time.Second)
+	c.ingestAll(tg, append([]Sample{recv("a", 100)}, tokenExposition(1)...), ck.t)
+	a := find2(c.Snapshot(Tokens, 5, nil).Entities, "tok_a")
+	if a == nil {
+		t.Fatal("no tok_a")
+	}
+	v := a.Values["ok"]
+	if got := v[len(v)-1]; got == nil || *got != 10 {
+		t.Fatalf("first requests = %v, want 10", got)
+	}
+}
+
+func TestCappingRetiredPodsKeepsCompanionsWithTheirParents(t *testing.T) {
+	c, ck := newTest()
+	c.targets = nil
+	for i := 0; i < maxRetired+3; i++ {
+		p := newTargetState(Target{Kind: Gateway, Owner: "g", url: "http://x/" + string(rune('a'+i%26)) + string(rune('a'+i/26))})
+		c.targets = append(c.targets, p)
+		c.ingestAll(p, tokenExposition(1), ck.t)
+		p.retired = ck.t.Add(time.Duration(i) * time.Second)
+		p.tokens.retired = p.retired
+	}
+	for _, p := range capRetired(c.targets) {
+		if p.parent != nil && !slices.Contains(c.targets, p.parent) {
+			t.Fatal("orphan companion")
+		}
+	}
+	kept := capRetired(c.targets)
+	prim := 0
+	for _, p := range kept {
+		if p.parent == nil {
+			prim++
+		}
+	}
+	if prim != maxRetired || len(kept) != 2*maxRetired {
+		t.Fatalf("kept %d primaries, %d targets", prim, len(kept))
 	}
 }

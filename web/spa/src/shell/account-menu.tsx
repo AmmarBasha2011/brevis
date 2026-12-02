@@ -1,12 +1,11 @@
 import { useEffect, useRef } from "react";
+import { Link } from "react-router";
 import { postJSON } from "../api/client";
 import { clearSeen } from "../ui/seen";
 import { useConfig, useSession } from "../api/session";
 import { useT } from "../i18n";
 import { Icon } from "../ui/icon";
 import { openDialog } from "./dialogs";
-import { langs } from "./langs";
-import { chooseLang, setTheme, useThemePref, type ThemePref } from "./prefs";
 import { versionLabel, useRelease } from "./version";
 
 const MENUS = "details.account-menu[open], details[data-popover][open]";
@@ -54,70 +53,6 @@ async function signOut() {
   location.assign("/login");
 }
 
-function ThemeChoice() {
-  const { t } = useT();
-  const pref = useThemePref();
-  const opts: [ThemePref, string, string][] = [
-    ["auto", "monitor", t("theme.auto")],
-    ["light", "sun", t("theme.light")],
-    ["dark", "moon", t("theme.dark")],
-  ];
-  return (
-    <div className="flex items-center justify-between gap-2 px-3 py-1.5 text-[0.82rem] text-muted" role="group" aria-label={t("theme.label")}>
-      <span>{t("theme.label")}</span>
-      <span className="flex items-center gap-0.5">
-        {opts.map(([p, icon, label]) => (
-          <button
-            key={p}
-            type="button"
-            aria-pressed={pref === p}
-            aria-label={label}
-            title={label}
-            onClick={() => setTheme(p)}
-            className="flex h-6 w-7 items-center justify-center rounded-[5px] text-muted transition-colors hover:text-ink aria-pressed:bg-surface-2 aria-pressed:text-ink"
-          >
-            <Icon name={icon} className="h-3.5 w-3.5" />
-          </button>
-        ))}
-      </span>
-    </div>
-  );
-}
-
-function LangChoice() {
-  const { t, lang } = useT();
-  const current = langs.find((l) => l.lang === lang);
-  return (
-    <details className="relative" data-popover>
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2.5 px-3 py-2 text-[0.82rem] text-muted transition-colors hover:bg-surface-2 hover:text-ink">
-        <span className="flex items-center gap-2.5">
-          <Icon name="globe" className="h-4 w-4" />
-          {t("lang.label")}
-        </span>
-        <span className="font-mono text-[0.7rem] text-faint">{current?.name ?? lang}</span>
-      </summary>
-      <div
-        data-lang-form
-        className="absolute right-2 bottom-full left-2 z-30 mb-1 max-h-56 overflow-y-auto rounded-card border border-line bg-surface py-1 shadow-warm"
-      >
-        {langs.map((l) => (
-          <button
-            key={l.lang}
-            type="button"
-            lang={l.lang}
-            aria-current={l.lang === lang ? "true" : undefined}
-            onClick={() => void chooseLang(l.lang)}
-            className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-[0.82rem] text-muted transition-colors hover:bg-surface-2 hover:text-ink aria-[current=true]:text-ink"
-          >
-            <span>{l.name}</span>
-            <span className="font-mono text-[0.7rem] text-faint">{l.code}</span>
-          </button>
-        ))}
-      </div>
-    </details>
-  );
-}
-
 function VersionRow() {
   const { t } = useT();
   const { version } = useConfig();
@@ -130,7 +65,7 @@ function VersionRow() {
       <span className="mt-1 block font-mono text-[0.72rem] leading-none text-muted">{v}</span>
     </span>
   );
-  if (!release) return <div className="flex items-center gap-3 border-t border-line px-3 py-3">{identity}</div>;
+  if (!release) return <div className="flex items-center gap-3 px-3 py-3">{identity}</div>;
   return (
     <button
       type="button"
@@ -139,7 +74,7 @@ function VersionRow() {
         closeMenus();
         openDialog("version");
       }}
-      className="flex w-full items-center gap-3 border-t border-line px-3 py-3 text-left transition-colors hover:bg-surface-2"
+      className="flex w-full items-center gap-3 px-3 py-3 text-left transition-colors hover:bg-surface-2"
     >
       {identity}
       {release.newer && (
@@ -199,12 +134,26 @@ export function AccountMenu() {
         </span>
       </summary>
       <div className="absolute right-0 bottom-full left-0 z-20 mb-1 rounded-card border border-line bg-surface shadow-warm">
-        <div className="py-1">
-          <LangChoice />
-          <ThemeChoice />
+        <VersionRow />
+        <div className="border-t border-line-soft py-1">
           {operator && (
-            // A POST, not a link: a GET that signs somebody out is a URL anybody can put in an <img>.
-            // The body ({}) is what makes it application/json, the only type the server takes (CSRF).
+            <Link to="/tokens" className={row} onClick={closeMenus}>
+              <Icon name="key-round" className={glyph} />
+              {t("tokens.title")}
+            </Link>
+          )}
+          <a href={docs} target="_blank" rel="noreferrer" className={row}>
+            <svg className={glyph} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+              <path d="M3 2.5h6.5L13 6v7.5H3z" />
+              <path d="M9.5 2.5V6H13" />
+            </svg>
+            {t("shell.docs")}
+          </a>
+        </div>
+        {operator && (
+          <div className="border-t border-line-soft py-1">
+            {/* A POST, not a link: a GET that signs somebody out is a URL anybody can put in an <img>.
+                The body ({}) is what makes it application/json, the only type the server takes (CSRF). */}
             <button type="button" className={row} onClick={() => void signOut()}>
               <svg className={glyph} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
                 <path d="M6.5 13.5H3.5v-11h3" />
@@ -213,32 +162,8 @@ export function AccountMenu() {
               </svg>
               {t("shell.sign_out")}
             </button>
-          )}
-          <div className="my-1 border-t border-line-soft" />
-          <a href={docs} target="_blank" rel="noreferrer" className={row}>
-            <svg className={glyph} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
-              <path d="M3 2.5h6.5L13 6v7.5H3z" />
-              <path d="M9.5 2.5V6H13" />
-            </svg>
-            {t("shell.docs")}
-          </a>
-          <button
-            type="button"
-            title={t("shortcuts.tip")}
-            onClick={() => {
-              closeMenus();
-              openDialog("shortcuts");
-            }}
-            className="flex w-full items-center justify-between gap-2.5 px-3 py-2 text-left text-[0.82rem] text-muted transition-colors hover:bg-surface-2 hover:text-ink"
-          >
-            <span className="flex items-center gap-2.5">
-              <Icon name="keyboard" className="h-4 w-4" />
-              {t("shortcuts.title")}
-            </span>
-            <span className="font-mono text-[0.7rem] text-faint">?</span>
-          </button>
-        </div>
-        <VersionRow />
+          </div>
+        )}
       </div>
     </details>
   );

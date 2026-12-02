@@ -168,7 +168,10 @@ func TestFilesCountsTheBytesRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for range seq {
+	for _, err := range seq {
+		if err != nil {
+			t.Fatalf("reading: %v", err)
+		}
 	}
 
 	if stats.Bytes != int64(len(body)) {
@@ -191,7 +194,10 @@ func TestFilesHonorThePreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for range seq {
+	for _, err := range seq {
+		if err != nil {
+			t.Fatalf("reading: %v", err)
+		}
 	}
 
 	if !strings.Contains(out.String(), "alpha") || !strings.Contains(out.String(), "2 rows") {

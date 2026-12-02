@@ -410,3 +410,31 @@ func TestTheMetricsRetentionDefaultsAndIsBounded(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadRefusesAShortInternalTokenWithoutQuotingIt(t *testing.T) {
+	t.Setenv("BREVIS_DATABASE_URL", "postgres://u:p@localhost:5432/db")
+	t.Setenv("BREVIS_INTERNAL_TOKEN", "too-short-secret")
+	_, err := Load()
+	if err == nil || strings.Contains(err.Error(), "too-short-secret") || !strings.Contains(err.Error(), "BREVIS_INTERNAL_TOKEN") {
+		t.Fatalf("a 16-char internal token: err = %v", err)
+	}
+	t.Setenv("BREVIS_INTERNAL_TOKEN", strings.Repeat("k", 32))
+	if c, err := Load(); err != nil || c.InternalToken != strings.Repeat("k", 32) {
+		t.Fatalf("a 32-char internal token: %v", err)
+	}
+	t.Setenv("BREVIS_INTERNAL_TOKEN", "")
+	if c, err := Load(); err != nil || c.InternalToken != "" {
+		t.Fatalf("unset must stay off: %v", err)
+	}
+}
+
+func TestLoadRefusesAnInternalTokenWithSurroundingWhitespace(t *testing.T) {
+	t.Setenv("BREVIS_DATABASE_URL", "postgres://u:p@localhost:5432/db")
+	for _, v := range []string{strings.Repeat("k", 40) + "\n", " " + strings.Repeat("k", 40), "\t" + strings.Repeat("k", 40) + " "} {
+		t.Setenv("BREVIS_INTERNAL_TOKEN", v)
+		_, err := Load()
+		if err == nil || !strings.Contains(err.Error(), "whitespace") || strings.Contains(err.Error(), "kkkk") {
+			t.Errorf("token %q: err = %v", "<redacted>", err)
+		}
+	}
+}

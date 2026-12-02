@@ -993,7 +993,7 @@ jobs:
       # on 2026-10-09 against v2.29.0: 42 findings across the four modules,
       # one of them the redirect above.
       - name: Install the scanner
-        run: go install github.com/securego/gosec/v2/cmd/gosec@v2.29.0
+        run: go install github.com/securego/gosec/v2/cmd/gosec@v2.30.0
 
       - name: Security scan (reports to the Security tab; does not gate)
         run: |

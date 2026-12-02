@@ -10,6 +10,10 @@ const (
 	Gateway Kind = "gateway"
 	// Endpoints is a brevis-sql-api's /metrics: consumption of endpoints.
 	Endpoints Kind = "endpoints"
+	// Tokens is the console tokens' use (TokenMeasures), read off the same scrape as a gateway's
+	// or an API's own series (see Collector.ingestAll): it has no pods of its
+	// own, so discovery never announces it.
+	Tokens Kind = "tokens"
 )
 
 // maxTargets bounds what this process scrapes every few seconds: replicas of a
@@ -63,10 +67,36 @@ type spec struct {
 var (
 	// GatewayMeasures and EndpointMeasures are exported for the API tests.
 	GatewayMeasures  = []string{"received", "rejected", "dropped", "deadLetter", "delivered", "retried", "buried", "saturated", "refused"}
+	TokenMeasures    = []string{"ok", "refused", "error"}
 	EndpointMeasures = []string{"ok", "rateLimited", "clientError", "serverError", "cacheHit", "cacheMiss", "cacheOther", "hookFailed"}
 )
 
 var specs = map[Kind]*spec{
+	Tokens: {
+		counters: TokenMeasures,
+		classify: func(s Sample) (string, class, int) {
+			// The token is a console token id, "env" or "unknown"; all three
+			// are rows of their own. It is never a tenant or a secret.
+			ent := s.Labels["token"]
+			if ent == "" {
+				return "", skip, 0
+			}
+			switch s.Name {
+			case "brevis_token_requests_total":
+				switch s.Labels["outcome"] {
+				case "ok":
+					return ent, counter, 0
+				case "refused":
+					return ent, counter, 1
+				case "error":
+					return ent, counter, 2
+				}
+			case "brevis_token_request_seconds_bucket":
+				return ent, bucket, 0
+			}
+			return "", skip, 0
+		},
+	},
 	Gateway: {
 		counters: GatewayMeasures,
 		gauges:   []string{"buffered", "queued"},

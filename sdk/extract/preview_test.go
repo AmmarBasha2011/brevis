@@ -33,7 +33,10 @@ func TestExtractPrintsThePreviewItWasAskedFor(t *testing.T) {
 	}
 
 	got := 0
-	for range records {
+	for _, err := range records {
+		if err != nil {
+			t.Fatalf("reading: %v", err)
+		}
 		got++
 	}
 	if got != 3 {
@@ -70,7 +73,10 @@ func TestExtractCountsTheBytesItRead(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
-	for range records {
+	for _, err := range records {
+		if err != nil {
+			t.Fatalf("reading: %v", err)
+		}
 	}
 
 	if stats.Bytes != int64(len(body)) {
@@ -101,7 +107,10 @@ func TestExtractCountsBytesOnTheBufferedPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
-	for range records {
+	for _, err := range records {
+		if err != nil {
+			t.Fatalf("reading: %v", err)
+		}
 	}
 
 	if stats.Bytes != int64(len(body)) {
@@ -124,7 +133,10 @@ func TestPreviewStillPrintsWhenTheConsumerStopsEarly(t *testing.T) {
 		t.Fatalf("Extract: %v", err)
 	}
 
-	for range records {
+	for _, err := range records {
+		if err != nil {
+			t.Fatalf("reading: %v", err)
+		}
 		break
 	}
 
@@ -145,7 +157,10 @@ func TestNoPreviewByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Extract: %v", err)
 	}
-	for range records {
+	for _, err := range records {
+		if err != nil {
+			t.Fatalf("reading: %v", err)
+		}
 	}
 
 	if out.Len() != 0 {

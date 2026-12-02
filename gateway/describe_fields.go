@@ -94,7 +94,7 @@ func leafValue(v reflect.Value) any {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		return int(v.Int())
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return int(v.Uint())
+		return int(v.Uint()) // #nosec G115 -- a config field's value, shown to the operator; never near the int range
 	case reflect.Float32, reflect.Float64:
 		return v.Float()
 	case reflect.Slice:

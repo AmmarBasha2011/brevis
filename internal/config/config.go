@@ -108,6 +108,11 @@ type Config struct {
 	// not have anywhere else yet.
 	HostToken string
 
+	// InternalToken is the service bearer of POST /api/internal/tokens, where
+	// the gateways and SQL APIs fetch their API tokens. Empty turns the
+	// endpoint off (404): nothing but a deliberate setting opens it.
+	InternalToken string
+
 	// HostHandover lets a shutdown leave a `host:` step running on its agent,
 	// for the next scheduler to follow (#125). On unless BREVIS_HOST_HANDOVER
 	// says `off`, which restores #122's cancel.
@@ -236,6 +241,7 @@ func Load() (Config, error) {
 		},
 		Hosts:           pares("BREVIS_HOSTS"),
 		HostToken:       os.Getenv("BREVIS_HOST_TOKEN"),
+		InternalToken:   os.Getenv("BREVIS_INTERNAL_TOKEN"),
 		ShutdownTimeout: 15 * time.Second,
 		// Off by default: it is sent as a startup parameter, which a PgBouncer
 		// in transaction mode refuses, and an upgrade must not stop a console
@@ -333,6 +339,15 @@ func Load() (Config, error) {
 	}
 	if err := c.Auth.Validate(); err != nil {
 		return Config{}, err
+	}
+	if c.InternalToken != strings.TrimSpace(c.InternalToken) {
+		// A Secret file ends in a newline: the services would send the trimmed
+		// value and every sync would fail with a silent 401.
+		return Config{}, fmt.Errorf("BREVIS_INTERNAL_TOKEN has leading or trailing whitespace (a newline from a Secret file?); remove it")
+	}
+	// The length only, never the value: the error ends up in a log.
+	if n := len(c.InternalToken); n > 0 && n < 32 {
+		return Config{}, fmt.Errorf("BREVIS_INTERNAL_TOKEN is %d characters; it needs 32 or more (openssl rand -base64 48)", n)
 	}
 	return c, nil
 }

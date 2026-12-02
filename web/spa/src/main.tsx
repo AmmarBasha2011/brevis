@@ -15,6 +15,7 @@ import StreamRoute from "./routes/stream";
 import LoadsRoute from "./routes/loads";
 import CatalogRoute from "./routes/catalog";
 import EndpointsRoute from "./routes/endpoints";
+import TokensRoute from "./routes/tokens";
 import EndpointRoute from "./routes/endpoint";
 import SqlRoute from "./routes/sql";
 import LoginRoute from "./routes/login";
@@ -67,6 +68,8 @@ createRoot(document.getElementById("root")!).render(
             <Route path="data/target" element={<CatalogRoute />} />
             <Route path="data/endpoints" element={<EndpointsRoute />} />
             <Route path="data/endpoints/:api/:name" element={<EndpointRoute />} />
+            {/* Reached from the account menu, not the sidebar; an open console gets the page's own "needs a sign-in". */}
+            <Route path="tokens" element={<TokensRoute />} />
             <Route path="*" element={<NotFound />} />
           </Route>
         </Routes>

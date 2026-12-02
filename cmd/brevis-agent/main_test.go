@@ -78,7 +78,9 @@ func runAgent(t *testing.T, args ...string) *agentProcess {
 	go func() { p.done <- cmd.Wait() }()
 	t.Cleanup(func() {
 		_ = cmd.Process.Kill()
-		<-p.done
+		if err := <-p.done; err != nil {
+			t.Logf("agent stopped: %v", err) // killed on purpose: Wait reports the signal
+		}
 	})
 
 	deadline := time.Now().Add(10 * time.Second)

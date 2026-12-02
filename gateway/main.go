@@ -66,6 +66,18 @@ func Main(hooks *Hooks, opts ...Option) {
 		log.Fatal(err)
 	}
 
+	// Console tokens are not known until the first sync, so say what the
+	// gateway accepts without ever claiming it is open, try one bounded sync
+	// before serving, and keep the list fresh after.
+	if from := srv.TokensFrom(); from != "" {
+		log.Printf("console tokens from %s, refreshed every %s, next to any environment keys",
+			from, TokensEvery)
+		ctx, stopTokens := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stopTokens()
+		srv.Prime(ctx)
+		go srv.Run(ctx)
+	}
+
 	// The ingest listener, with the age wrapped around its handler. [#44]
 	//
 	// Only this one: recycling a Prometheus scraper's connection buys

@@ -138,5 +138,5 @@ func historyLock(target, workflow, node string) int64 {
 		_, _ = h.Write([]byte(part))
 		_, _ = h.Write([]byte{0})
 	}
-	return int64(h.Sum64())
+	return int64(h.Sum64()) // #nosec G115 -- an advisory-lock key: wrapping into the negatives is fine, only equality matters
 }

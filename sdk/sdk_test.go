@@ -579,7 +579,10 @@ func TestDataStatsIsReadableWithoutLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for range data.Records {
+	for _, err := range data.Records {
+		if err != nil {
+			t.Fatalf("reading: %v", err)
+		}
 	}
 
 	stats := data.Stats()

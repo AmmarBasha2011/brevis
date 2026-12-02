@@ -45,3 +45,5 @@ export type StreamMetric = Entity & { gateway: string; path: string };
 export type EndpointMetric = Entity & { api: string };
 export type StreamsMetrics = Snapshot<StreamMetric>;
 export type EndpointsMetrics = Snapshot<EndpointMetric>;
+export type TokenMetric = Entity & { token: string };
+export type TokensMetrics = Snapshot<TokenMetric>;

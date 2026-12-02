@@ -274,6 +274,11 @@ func free(path string) bool {
 	// visitor gets the 401 that sends the app to this screen.
 	case "/login", "/api/login", "/api/logout", "/api/config", "/api/messages":
 		return true
+	// The gateways and SQL APIs fetch their API tokens here. They have no
+	// session, and the handler checks its own bearer (BREVIS_INTERNAL_TOKEN)
+	// and answers 401 without it, and 404 while none is configured.
+	case "/api/internal/tokens":
+		return true
 	}
 	// /static/ is the build's hashed JS and CSS: a bundle holds no secret (it
 	// is published with the source), and the shell above cannot run without

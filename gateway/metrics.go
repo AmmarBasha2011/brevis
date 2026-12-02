@@ -73,6 +73,12 @@ const (
 	// So they are OFF unless BREVIS_INGESTION_METRICS says otherwise. The same
 	// number is on every row in `brevis_received_bytes`, where it costs
 	// storage instead of cardinality and answers history rather than now.
+	// The console-token series, named as the SQL API names them so one
+	// dashboard reads both. They exist only with `listen.auth.tokens_from`.
+	MetricTokenRequests  = "brevis_token_requests_total"    // #nosec G101 -- a metric name
+	MetricTokenSeconds   = "brevis_token_request_seconds"   // #nosec G101 -- a metric name
+	MetricTokensRefresh  = "brevis_tokens_refresh_ok"       // #nosec G101 -- a metric name
+	MetricTokensListAge  = "brevis_tokens_list_age_seconds" // #nosec G101 -- a metric name
 	MetricIngestedBytes  = "brevis_gateway_ingested_bytes_total"
 	MetricIngestedEvents = "brevis_gateway_ingested_events_total"
 )
@@ -204,6 +210,12 @@ type Metrics struct {
 	delivery  *histograms
 	batchSize *histograms
 
+	// The console-token instruments, nil without `tokens_from` and so absent
+	// from the exposition. source is read at scrape time for the two gauges.
+	tokenReqs *counters
+	tokenTime *histograms
+	source    *tokenSource
+
 	// Every instrument above, in the order it was built, and what Render
 	// walks. Enrolled by newCounters/newHistograms rather than listed by
 	// hand: see those two for the trap this replaced.
@@ -263,6 +275,31 @@ func NewMetrics() *Metrics {
 			"stream", "table", "trigger")
 	}
 	return m
+}
+
+// enableTokens builds the per-token series. Called only with `tokens_from`, so
+// the exposition of a gateway without it is unchanged.
+//
+// `token` is bounded by what an operator creates in the console, plus "env"
+// and "unknown": a guess never becomes a label value.
+func (m *Metrics) enableTokens(src *tokenSource) {
+	m.source = src
+	m.tokenReqs = m.newCounters(MetricTokenRequests, "Requests by token id and outcome (ok, refused, error).",
+		"token", "outcome")
+	m.tokenTime = m.newHistograms(MetricTokenSeconds, "Time to answer a request, by token id.",
+		[]float64{.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10}, "token")
+}
+
+// tokenOutcome files a status: ok below 400, refused for the three a caller
+// earns by who it is (401, 403, 429), error for the rest.
+func tokenOutcome(status int) string {
+	switch {
+	case status < 400:
+		return "ok"
+	case status == 401 || status == 403 || status == 429:
+		return "refused"
+	}
+	return "error"
 }
 
 // EnvIngestionMetrics turns the per-table volume series on.

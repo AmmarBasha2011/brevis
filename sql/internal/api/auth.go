@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
@@ -31,6 +32,13 @@ type Auth struct {
 	// dump, a CI log or a `kubectl describe` show this variable without
 	// handing anybody a way in.
 	KeysFrom string `yaml:"keys_from"`
+
+	// TokensFrom is the engine's base URL. Set, the API also accepts the
+	// tokens managed in the console, fetched from the engine every 30
+	// seconds; KeysFrom is then optional. TokenFrom names the ENVIRONMENT
+	// VARIABLE holding the service bearer the engine wants for that.
+	TokensFrom string `yaml:"tokens_from"`
+	TokenFrom  string `yaml:"token_from"`
 }
 
 const (
@@ -51,9 +59,27 @@ const (
 // something that needs quoting in a log line.
 var tenantShape = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
 
-func (a *Auth) check() error {
+func (a *Auth) check(name string) error {
 	switch a.Type {
 	case authBearer:
+		if strings.TrimSpace(a.TokensFrom) != "" {
+			// The name is the OWNER the engine files this API's tokens under.
+			if strings.TrimSpace(name) == "" {
+				return fmt.Errorf("`listen.auth.tokens_from` is set and `name` is empty: the " +
+					"engine knows this API's tokens by its name")
+			}
+			if len(name) > maxSyncName {
+				return fmt.Errorf("`name` is longer than %d bytes, which the engine refuses as an owner", maxSyncName)
+			}
+			if u, err := url.Parse(a.TokensFrom); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				return fmt.Errorf("`listen.auth.tokens_from` is not an http(s) URL")
+			}
+			if strings.TrimSpace(a.TokenFrom) == "" {
+				return fmt.Errorf("`listen.auth.tokens_from` is set and `token_from` is empty: " +
+					"it names the environment variable holding the engine's service token")
+			}
+			return nil
+		}
 		if strings.TrimSpace(a.KeysFrom) == "" {
 			// Half configured is worse than nothing: whoever wrote `bearer`
 			// believes they closed the door.
@@ -69,11 +95,18 @@ func (a *Auth) check() error {
 type keyring struct {
 	hashes  [][sha256.Size]byte
 	tenants []string
+	// ids is each key's token id: "env" for a key from the environment, the
+	// console's id for the rest. Several hashes may share one (a rotation).
+	ids []string
 }
 
-// loadKeys reads the key list at START, never per request: a list that
-// changes under a running process is a door that opens without anybody
-// deciding it should.
+// envTokenID labels every key that came from the environment.
+const envTokenID = "env"
+
+// loadKeys reads the environment's key list at START, never per request. The
+// list that does change under a running process is the console's, and it
+// changes only when an operator acts there: every change is an event in the
+// engine, so a door never opens without somebody deciding it should.
 //
 // AN ERROR NAMES THE LINE AND NEVER QUOTES IT. A line is a credential's
 // hash, and an error ends up in a log.
@@ -109,6 +142,7 @@ func loadKeys(variable string) (*keyring, error) {
 		seen[h] = true
 		k.hashes = append(k.hashes, h)
 		k.tenants = append(k.tenants, tenant)
+		k.ids = append(k.ids, envTokenID)
 	}
 	return k, nil
 }
@@ -118,7 +152,7 @@ func loadKeys(variable string) (*keyring, error) {
 // EVERY HASH IS COMPARED, in constant time, with no early return -- the
 // gateway's reason: an early return says through timing how far along the
 // list the right one was.
-func (k *keyring) tenant(key string) (string, bool) {
+func (k *keyring) tenant(key string) (id, tenant string, ok bool) {
 	sum := sha256.Sum256([]byte(key))
 	found := -1
 	for i, h := range k.hashes {
@@ -127,9 +161,9 @@ func (k *keyring) tenant(key string) (string, bool) {
 		}
 	}
 	if found < 0 {
-		return "", false
+		return "", "", false
 	}
-	return k.tenants[found], true
+	return k.ids[found], k.tenants[found], true
 }
 
 // count is how many keys and tenants there are, for the start-up banner.
@@ -150,19 +184,23 @@ func (k *keyring) count() (keys, tenants int) {
 // probe that needed a token would report the API down whenever the token
 // was wrong -- a different outage from the one it exists to see.
 //
+// `next` is given the token id too (empty when the API is open), for the
+// per-token series and the console's last-used.
+//
 // `refused` is told about each request turned away, so it is counted and
 // audited without this file knowing about either.
-func guard(k *keyring, next func(http.ResponseWriter, *http.Request, string), refused func(time.Time)) http.Handler {
+func guard(ring func() *keyring, next func(http.ResponseWriter, *http.Request, string, string), refused func(time.Time)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
+		k := ring()
 		if k == nil {
-			next(w, r, LocalTenant)
+			next(w, r, "", LocalTenant)
 			return
 		}
 		key, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		tenant, known := "", false
+		id, tenant, known := "", "", false
 		if bearer {
-			tenant, known = k.tenant(strings.TrimSpace(key))
+			id, tenant, known = k.tenant(strings.TrimSpace(key))
 		}
 		if !known {
 			// No detail. "unknown key" and "no key" are the same answer: the
@@ -174,7 +212,7 @@ func guard(k *keyring, next func(http.ResponseWriter, *http.Request, string), re
 			}
 			return
 		}
-		next(w, r, tenant)
+		next(w, r, id, tenant)
 	})
 }
 

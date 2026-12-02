@@ -40,11 +40,12 @@ const (
 	// scrape counter, so one change event is at most one scrape.
 	MetricsStreams   = "metrics:streams"
 	MetricsEndpoints = "metrics:endpoints"
+	MetricsTokens    = "metrics:tokens"
 )
 
 var (
 	fixed = map[string]bool{Runs: true, Workflows: true, Catalog: true, Ingest: true, Overview: true, Nav: true,
-		MetricsStreams: true, MetricsEndpoints: true}
+		MetricsStreams: true, MetricsEndpoints: true, MetricsTokens: true}
 	// A slug is what the rest of the console accepts in a path: it ends up as
 	// a bound query parameter, so this is about refusing junk early (and
 	// bounding the key), not about SQL safety.

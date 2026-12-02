@@ -8,6 +8,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"math"
 	"strconv"
 	"time"
 
@@ -44,7 +45,7 @@ func poolConfig(url string, o PoolOptions) (*pgxpool.Config, error) {
 	cfg.MaxConnLifetime = time.Hour
 	cfg.HealthCheckPeriod = 30 * time.Second
 	if o.MaxConns > 0 {
-		cfg.MaxConns = int32(o.MaxConns)
+		cfg.MaxConns = int32(min(o.MaxConns, math.MaxInt32)) // #nosec G115 -- clamped on the line itself
 	}
 	if o.StatementTimeout > 0 {
 		// A startup parameter, so every connection the pool opens carries it

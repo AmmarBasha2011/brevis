@@ -10,6 +10,8 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -72,11 +74,14 @@ const archiveTimeout = 10 * time.Second
 
 // Server is the gateway listening.
 type Server struct {
-	cfg     *Config
-	mux     *http.ServeMux
-	pipes   []*pipe
-	keys    []string
+	cfg   *Config
+	mux   *http.ServeMux
+	pipes []*pipe
+	// keys is swapped whole when the console's tokens change.
+	keys    atomic.Pointer[ring]
 	metrics *Metrics
+	// tokens is the console's list; nil without `tokens_from`.
+	tokens *tokenSource
 
 	// streamAt resolves a request path to the stream configured on it, for
 	// the one refusal that happens before routing. Built here and not derived
@@ -297,7 +302,25 @@ func New(cfg *Config, hooks *Hooks, opts ...Option) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.keys = keys
+	if a := cfg.Listen.Auth; a.TokensFrom != "" {
+		bearer := strings.TrimSpace(os.Getenv(a.TokenFrom))
+		if bearer == "" {
+			return nil, fmt.Errorf("`listen.auth.token_from` names %s and it is empty, so the "+
+				"engine would refuse every sync", a.TokenFrom)
+		}
+		host, err := os.Hostname()
+		if err != nil || host == "" || len(host) > maxSyncName {
+			// The engine refuses an empty instance, and every sync with it.
+			host = fmt.Sprintf("unknown-host-%d", os.Getpid())
+		}
+		// Until the first sync only the environment's keys (none, if there
+		// are none) are accepted: never open.
+		s.tokens = newTokenSource(a.TokensFrom, bearer, tokensKind, cfg.Name, host, keys, TokensEvery, time.Now)
+		s.tokens.onRing = func(r ring) { s.keys.Store(&r) }
+		s.metrics.enableTokens(s.tokens)
+		keys = s.tokens.Ring()
+	}
+	s.keys.Store(&keys)
 
 	// The gauges are read off the pipes at scrape time rather than recorded
 	// per event: a buffer depth written on every request is a write per event
@@ -362,17 +385,89 @@ func (o *options) metastoreFor(ctx context.Context, stream string, s Sink) (Meta
 // The guard wraps the MUX and not each stream: a path that is not a stream must
 // answer 401 as well, or an unauthenticated caller learns which paths exist by
 // reading the status codes.
+//
+// WITH `tokens_from` IT ALWAYS GUARDS, even with no environment key: the
+// console's list is empty until the first sync, and an engine that is down
+// must never turn "no keys yet" into "open".
 func (s *Server) Handler() http.Handler {
-	if len(s.keys) == 0 {
+	if s.tokens == nil && len(*s.keys.Load()) == 0 {
 		return s.mux
 	}
+	guarded := guard(func() ring { return *s.keys.Load() }, s.mux, s.refuseUnauthorized,
+		func(w http.ResponseWriter, id string) {
+			if tw, ok := w.(*tokenWriter); ok {
+				tw.token = id
+			}
+			if s.tokens != nil && id != envTokenID {
+				s.tokens.Used(id)
+			}
+		})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/health" {
 			s.mux.ServeHTTP(w, r)
 			return
 		}
-		guard(s.keys, s.mux, s.refuseUnauthorized).ServeHTTP(w, r)
+		if s.tokens == nil {
+			guarded.ServeHTTP(w, r)
+			return
+		}
+		// A request that never matched a token is "unknown": a guess is one
+		// series, whatever it was.
+		started := time.Now()
+		tw := &tokenWriter{ResponseWriter: w, status: http.StatusOK, token: "unknown"}
+		guarded.ServeHTTP(tw, r)
+		s.metrics.count(s.metrics.tokenReqs, 1, tw.token, tokenOutcome(tw.status))
+		s.metrics.observe(s.metrics.tokenTime, time.Since(started).Seconds(), tw.token)
 	})
+}
+
+// tokenWriter remembers the status a request was answered with and the token
+// that got it in, for the per-token series.
+type tokenWriter struct {
+	http.ResponseWriter
+	status int
+	token  string
+}
+
+func (w *tokenWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+// Unwrap lets http.ResponseController reach the real writer.
+func (w *tokenWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+// Prime tries one sync, bounded, so console keys work from the first request
+// when the engine is up. Whatever the result the gateway starts: never blocks
+// past the bound, never open.
+func (s *Server) Prime(ctx context.Context) {
+	if s.tokens == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_ = s.tokens.sync(ctx)
+}
+
+// Run keeps the console's tokens fresh until ctx ends; without `tokens_from`
+// it returns at once.
+func (s *Server) Run(ctx context.Context) {
+	if s.tokens != nil {
+		s.tokens.Run(ctx)
+	}
+}
+
+// TokensFrom says where the console's tokens come from, empty when they do
+// not, for the start-up banner. It never holds the bearer or the userinfo.
+func (s *Server) TokensFrom() string {
+	if s.tokens == nil {
+		return ""
+	}
+	u, err := url.Parse(s.cfg.Listen.Auth.TokensFrom)
+	if err != nil {
+		return ""
+	}
+	return u.Host
 }
 
 // Close drains every stream. What is in a buffer at shutdown is delivered, not

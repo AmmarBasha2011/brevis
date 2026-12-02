@@ -181,7 +181,7 @@ func Load(path string, reg *connections.Registry, hooks *Hooks) (*Config, error)
 		}
 	}
 	if cfg.Listen.Auth != nil {
-		if err := cfg.Listen.Auth.check(); err != nil {
+		if err := cfg.Listen.Auth.check(cfg.Name); err != nil {
 			return nil, err
 		}
 	}

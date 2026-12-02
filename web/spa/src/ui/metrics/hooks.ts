@@ -1,15 +1,18 @@
 import { useSession } from "../../api/session";
 import { useData } from "../../api/live";
-import type { Entity, EndpointsMetrics, Owner, Series, StreamsMetrics } from "./types";
+import type { Entity, EndpointsMetrics, Owner, Series, StreamsMetrics, TokensMetrics } from "./types";
 
 // Server topics (internal/events/topics.go). They are not in the connection's shared six: the stream carries
 // them only while a screen that draws them is mounted.
 export const TOPIC_STREAMS = "metrics:streams";
 export const TOPIC_ENDPOINTS = "metrics:endpoints";
+export const TOPIC_TOKENS = "metrics:tokens";
 
 // Every row of a list asks for the same key, so the list costs ONE request per scrape however many rows draw it.
 export const useStreamsMetrics = () => useData<StreamsMetrics>(["metrics", "streams", 30], "/api/ingest/metrics/streams?minutes=30", { topic: TOPIC_STREAMS });
 export const useEndpointsMetrics = () => useData<EndpointsMetrics>(["metrics", "endpoints", 30], "/api/endpoints/metrics?minutes=30", { topic: TOPIC_ENDPOINTS });
+
+export const useTokensMetrics = (enabled: boolean) => useData<TokensMetrics>(["metrics", "tokens", 30], "/api/metrics/tokens?minutes=30", { topic: TOPIC_TOKENS, enabled });
 
 const enc = (path: string) => path.split("/").map(encodeURIComponent).join("/");
 export const useStreamMetrics = (gateway: string, path: string) =>
@@ -69,6 +72,8 @@ export function errorShare(e: Entity): { errors: number; all: number } {
   const errors = (h.clientError ?? 0) + (h.serverError ?? 0);
   return { errors, all: errors + (h.ok ?? 0) + (h.rateLimited ?? 0) };
 }
+
+export const TOKEN_KEYS = ["ok", "refused", "error"] as const;
 
 export const REQUEST_KEYS = ["ok", "rateLimited", "clientError", "serverError"] as const;
 

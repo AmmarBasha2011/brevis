@@ -50,6 +50,9 @@ export function groups(sql: boolean): Group[] {
 /** The project switcher's place: not a section, so it sits under no group. */
 export const projectsSection: Section = { key: "projects", href: "/projects", icon: "folder" };
 
+/** Reached from the account menu: no group, but a breadcrumb of its own. */
+export const tokensSection: Section = { key: "tokens", href: "/tokens", icon: "key-round" };
+
 // title: the message the tab is named by (the old pages'' <title>: "<title> · <brand>");
 // named: the tab takes the page''s own name (useCrumb) instead once it is known.
 // unnamed: a detail page whose screen never calls useCrumb, so the breadcrumb has no last segment to wait for.
@@ -71,6 +74,8 @@ export const routeMeta: RouteMeta[] = [
   { path: "/data/target", section: "catalog", detail: true, unnamed: true, title: "catalog.title" },
   { path: "/data/endpoints", section: "endpoints", title: "endpoints.title" },
   { path: "/data/endpoints/:api/:name", section: "endpoints", detail: true, title: "endpoints.title", named: true },
+  // Not a sidebar section (the account menu opens it): the entry names the tab.
+  { path: "/tokens", section: "tokens", title: "tokens.title" },
 ];
 
 export function metaFor(pathname: string): RouteMeta | undefined {

@@ -13,6 +13,7 @@ import { LoadError } from "../ui/query-boundary";
 import { Skeleton } from "../ui/skeleton";
 import { useRefreshRuns, type Rerun } from "./run-now";
 import { useErrorText } from "../api/errors";
+import { backdropClose } from "../ui/backdrop";
 
 type Param = WorkflowDetail["params"][number];
 
@@ -432,7 +433,7 @@ export default function RunDrawer({ slug, rerun, onClose }: { slug: string; reru
         e.preventDefault();
         onClose();
       }}
-      onClick={(e) => e.target === ref.current && onClose()}
+      {...backdropClose(onClose)}
     >
       <form
         noValidate

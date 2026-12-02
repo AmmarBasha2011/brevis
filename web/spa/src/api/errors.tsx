@@ -25,6 +25,11 @@ const KEY: Record<string, string> = {
   refused: "sql.err.refused",
   no_connection: "sql.err.no_connection",
   run_failed: "sql.err.failed",
+  // The Tokens page.
+  tokens_need_login: "error.tokens_need_login",
+  token_not_found: "error.token_not_found",
+  token_revoked: "error.token_revoked",
+  token_invalid: "error.token_invalid",
   // Try it on an endpoint.
   endpoint_not_configured: "endpoint.try.err.not_configured",
   endpoint_unbuilt: "endpoint.try.err.unbuilt",

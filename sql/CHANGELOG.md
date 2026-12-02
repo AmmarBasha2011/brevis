@@ -17,6 +17,20 @@ and the versions follow [SemVer](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+## [0.9.0] — 2026-12-02
+
+### Added: tokens managed in the console
+
+- `listen.auth.tokens_from` (the engine's URL) and `token_from` (the variable holding the engine's service bearer, `BREVIS_INTERNAL_TOKEN` there) make the API also accept the keys minted in the console. `name` is then required (at most 128 bytes: it is the owner the engine files the tokens under), and `keys_from` becomes optional.
+- The list is refreshed every 30 seconds. While the engine is unreachable the last list is kept; a process that starts with the engine down starts with its environment keys only (never open), and waits up to 5 seconds for the first refresh before serving.
+- Metrics: `brevis_token_requests_total{token,outcome}`, `brevis_token_request_seconds{token}`, `brevis_tokens_refresh_ok` and `brevis_tokens_list_age_seconds`. Environment keys are the single series `token="env"`, unknown keys `token="unknown"`. Needs engine 0.47.0.
+
+### Deprecation announced
+
+- `keys_from` keeps working in this release. **The next release deprecates it, targeted for January 2027**; nothing warns about it yet.
+
 ## [0.8.1] — 2026-11-16
 
 ### Fixed: a Postgres read no longer buffers the whole result

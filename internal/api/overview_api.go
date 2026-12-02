@@ -53,7 +53,7 @@ type nextRunView struct {
 	Logos    []string  `json:"logos"`
 }
 
-// eventView is one line of the event log. Source is "workflow", "stream" or "endpoint"; What is the
+// eventView is one line of the event log. Source is "workflow", "stream", "endpoint" or "token"; What is the
 // sentence around the subject, which the app writes in code style where its language puts it.
 type eventView struct {
 	At      time.Time `json:"at"`

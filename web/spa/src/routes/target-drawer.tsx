@@ -12,6 +12,7 @@ import { Freshness, FreshnessMark } from "../ui/status";
 import type { CatalogRow } from "./catalog";
 import { Configurations, type WriterConfig } from "./target-config";
 import { ErrorText } from "../api/errors";
+import { backdropClose } from "../ui/backdrop";
 
 type Writer = {
   name: string;
@@ -117,9 +118,7 @@ export default function TargetDrawer({ u, query, closeTo }: { u: string; query: 
         e.preventDefault();
         navigate(closeTo);
       }}
-      onClick={(e) => {
-        if (e.target === ref.current) navigate(closeTo);
-      }}
+      {...backdropClose(() => navigate(closeTo))}
     >
       <header className="dialog-head">
         <div className="flex min-w-0 items-start gap-3">

@@ -213,6 +213,37 @@ would be a file that turns off authentication.
 Every key in the list is accepted, which is what makes rotation possible: add
 the new one, move the callers, remove the old.
 
+### Keys from the console
+
+Keys can be minted in the console (account menu, **Tokens**) and fetched from
+the engine, so issuing, rotating or revoking one is not a redeploy:
+
+```yaml
+name: zarv_ingestion          # required with tokens_from; at most 128 bytes
+listen:
+  auth:
+    type: bearer              # required with tokens_from
+    tokens_from: http://brevis-api:8080   # the engine's in-cluster address
+    token_from: BREVIS_INTERNAL_TOKEN     # the variable holding the engine's service bearer
+    # keys_from: BREVIS_INGEST_KEYS       # optional now; both sources are accepted
+```
+
+A gateway token has no tenant; it may write to every stream, as a `keys_from`
+key does. `name` is the owner the engine files the gateway's tokens under, and
+must equal the `brevis.sh/metrics-name` annotation
+([`OBSERVABILITY.md`](OBSERVABILITY.md)). The engine serves the list only with
+`BREVIS_INTERNAL_TOKEN` set (32+ characters).
+`tokens_from` should be an https address (or an in-cluster one behind mTLS): the service bearer and the token hashes travel on it. `BREVIS_INTERNAL_TOKEN` is shared by every gateway and SQL API that fetches tokens, so whoever holds it can read every service's token hashes (not the secrets) and report syncs for any service: keep its Secret scoped to those pods.
+
+The list is refreshed every 30 seconds, so a revoked key stops working within
+that. The **last list is kept** while the engine is unreachable; a gateway that
+starts while it is down starts with its environment keys only (never open) and
+refuses console keys until the first refresh, which it waits up to 5 seconds
+for before serving.
+
+**`keys_from` keeps working in this release. The next release deprecates it,
+targeted for January 2027**; nothing warns about it yet.
+
 `/health` is outside the guard. A readiness probe carries no credential, and one
 that needed a token would report the gateway down whenever the token was wrong,
 which is a different outage from the one it exists to see. Everything else
@@ -887,7 +918,15 @@ brevis_gateway_delivery_seconds{stream,sink}              histogram retries incl
 brevis_gateway_batch_records{stream}                      histogram
 brevis_gateway_buffer_records{stream}                     gauge
 brevis_gateway_queue_batches{stream}                      gauge
+brevis_token_requests_total{token,outcome}                counter   ok|refused|error
+brevis_token_request_seconds{token}                       histogram
+brevis_tokens_refresh_ok                                  gauge     1 when the last token sync worked
+brevis_tokens_list_age_seconds                            gauge
 ```
+
+The `token` series are per console token id: `env` stands for every
+`keys_from` key together and `unknown` for a key nobody issued, so a guess
+creates no series. The stream is not a label there on purpose.
 
 The last three are the ones nobody asks for until after the first incident.
 `saturated_total` is the only number that says a client was told to back off;

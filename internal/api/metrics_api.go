@@ -34,10 +34,11 @@ func (u *UI) registerMetricsAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ingest/metrics/streams", u.apiStreamsMetrics)
 	mux.HandleFunc("GET /api/ingest/metrics/streams/{gateway}/{path...}", u.apiStreamMetrics)
 	mux.HandleFunc("GET /api/endpoints/metrics", u.apiEndpointsMetrics)
+	mux.HandleFunc("GET /api/metrics/tokens", u.apiTokensMetrics)
 	mux.HandleFunc("GET /api/endpoints/{api}/{name}/metrics", u.apiEndpointMetrics)
 }
 
-// WithMetricsTopics adds the two topics to the hub's factory. The fingerprint
+// WithMetricsTopics adds the three topics to the hub's factory. The fingerprint
 // comes from the database (metrics.Store.Fingerprint), so every API pod answers
 // the same whichever one holds the connection, and it moves only when the
 // collector wrote a round, so a change event is never more frequent than data.
@@ -51,6 +52,8 @@ func WithMetricsTopics(f events.Factory, st metrics.Store) events.Factory {
 			return fp(metrics.Gateway)
 		case events.MetricsEndpoints:
 			return fp(metrics.Endpoints)
+		case events.MetricsTokens:
+			return fp(metrics.Tokens)
 		}
 		return f(topic)
 	}
@@ -232,6 +235,38 @@ func (u *UI) apiEndpointMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := endpointsMetricsView{Snapshot: snap, Entities: []endpointMetric{{Entity: snap.Entities[0], API: api}}}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, v)
+}
+
+// tokenMetric is one token's use: Token is the console token id, "env" or
+// "unknown", Owner the gateway or API that served it.
+type tokenMetric struct {
+	metrics.Entity
+	Token string `json:"token"`
+}
+
+type tokensMetricsView struct {
+	metrics.Snapshot
+	Entities []tokenMetric `json:"entities"`
+}
+
+func (u *UI) apiTokensMetrics(w http.ResponseWriter, r *http.Request) {
+	n, ok := metricsMinutes(r, 30)
+	if !ok {
+		dataFail(w, http.StatusBadRequest, codeInvalidRequest, "max", metrics.Retention)
+		return
+	}
+	snap, err := u.snapshot(r.Context(), metrics.Tokens, n, nil)
+	if err != nil {
+		u.log.Error("reading the live metrics", "error", err)
+		dataFail(w, http.StatusInternalServerError, codeUnavailable)
+		return
+	}
+	v := tokensMetricsView{Snapshot: snap, Entities: make([]tokenMetric, 0, len(snap.Entities))}
+	for _, e := range snap.Entities {
+		v.Entities = append(v.Entities, tokenMetric{Entity: e, Token: e.Name})
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, v)
 }

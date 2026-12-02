@@ -118,6 +118,12 @@ hosts: []
 # Empty sends none, which the engine warns about at boot.
 hostTokenSecret: ""
 
+# A Secret with key `token` (32+ characters, `openssl rand -base64 48`): the
+# bearer the gateways and SQL APIs present to /api/internal/tokens to fetch the
+# API tokens minted in the console. Empty switches that endpoint off (404), and
+# those services keep the tokens of their own configuration.
+internalTokenSecret: ""
+
 # The agent: a runtime you keep, for steps that use `host:`.
 #
 # OFF, and that is the honest default. This is the engine's chart and the agent

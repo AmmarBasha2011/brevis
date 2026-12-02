@@ -81,6 +81,24 @@ func (m *Metrics) Render(w io.Writer) error {
 		return err
 	}
 
+	if m.source != nil {
+		ok, last := 0, m.source.LastOK()
+		if m.source.Healthy() {
+			ok = 1
+		}
+		if _, err := fmt.Fprintf(w, "# HELP %s 1 when the last refresh of the console's token list worked.\n"+
+			"# TYPE %s gauge\n%s %d\n", MetricTokensRefresh, MetricTokensRefresh, MetricTokensRefresh, ok); err != nil {
+			return err
+		}
+		if !last.IsZero() {
+			if _, err := fmt.Fprintf(w, "# HELP %s Seconds since the token list was last refreshed.\n"+
+				"# TYPE %s gauge\n%s %g\n", MetricTokensListAge, MetricTokensListAge, MetricTokensListAge,
+				m.source.now().Sub(last).Seconds()); err != nil {
+				return err
+			}
+		}
+	}
+
 	if m.depth == nil {
 		return nil
 	}

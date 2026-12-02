@@ -34,7 +34,8 @@ import (
 	"sync"
 	"time"
 
-	gps "cloud.google.com/go/pubsub"
+	gps "cloud.google.com/go/pubsub/v2"
+	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 
 	"brevis.sh/brevis/sdk"
 	"brevis.sh/brevis/sdk/from"
@@ -149,10 +150,9 @@ func createTopic(ctx context.Context) error {
 	}
 	defer func() { _ = c.Close() }()
 
-	t, err := c.CreateTopic(ctx, topic)
-	if err != nil {
+	topicName := fmt.Sprintf("projects/%s/topics/%s", project, topic)
+	if _, err := c.TopicAdminClient.CreateTopic(ctx, &pubsubpb.Topic{Name: topicName}); err != nil {
 		// Already there is the normal case on a second run.
-		t = c.Topic(topic)
 		fmt.Printf("  topic %q already exists\n", topic)
 	} else {
 		fmt.Printf("  topic %q created\n", topic)
@@ -161,7 +161,10 @@ func createTopic(ctx context.Context) error {
 	// A subscription, so `-read` has something to read. A real one belongs to
 	// whoever consumes, not to whoever publishes -- which is exactly why the
 	// publisher must not decide what the messages look like.
-	if _, err := c.CreateSubscription(ctx, subscription, gps.SubscriptionConfig{Topic: t}); err != nil {
+	if _, err := c.SubscriptionAdminClient.CreateSubscription(ctx, &pubsubpb.Subscription{
+		Name:  fmt.Sprintf("projects/%s/subscriptions/%s", project, subscription),
+		Topic: topicName,
+	}); err != nil {
 		fmt.Printf("  subscription %q already exists\n", subscription)
 		return nil
 	}
@@ -184,7 +187,7 @@ func readBack(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 
-	sub := c.Subscription(subscription)
+	sub := c.Subscriber(subscription)
 	sub.ReceiveSettings.MaxOutstandingMessages = 10
 
 	// Receive runs the callback CONCURRENTLY, on several goroutines. The first

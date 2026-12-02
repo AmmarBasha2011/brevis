@@ -18,6 +18,24 @@ The engine's tag is `vX.Y.Z`, with no prefix; the SDK's carries `sdk/`.
 
 ## [Unreleased]
 
+## [0.47.0] — 2026-12-02
+
+### Added: API tokens managed in the console
+
+- **A Tokens page** (account menu → Tokens, with a login) creates, rotates and revokes the keys that `brevis-sql-api` and the gateway accept, so none of it is a redeploy. The secret is shown once; afterwards only a prefix identifies it. Rotation keeps the token id, and so its metrics history, and leaves the old secret working for a grace of none, 1 hour, 24 hours or 7 days. A change (create, rotate, revoke) reads pending on each live replica until it confirms a list newer than the change; a replica whose list is more than 2 minutes old is flagged as stale, and so is a service with more live pods (as the metrics collector counts them) than replicas that fetched their tokens. A second rotation inside a grace keeps the oldest secret working and never shortens the grace.
+- **`BREVIS_INTERNAL_TOKEN`** (32+ characters, no surrounding whitespace) switches on `POST /api/internal/tokens`, the endpoint the services poll for their tokens; unset, it is a 404. Helm: `internalTokenSecret`, a Secret with key `token`.
+- **Per-token metrics**: the scheduler stores the services' `brevis_token_*` series under a new `tokens` kind in `metric_minutes`, keyed by token id. The `brevis.sh/metrics-name` annotation must equal the service's `name:`, which is the token's owner ([`docs/OBSERVABILITY.md`](docs/OBSERVABILITY.md)).
+- Needs `brevis-sql-api` 0.9.0 and the gateway 0.34.0 on the service side.
+- Follow-up, not in this release (see [`TODO.md`](TODO.md)): a per-token detail chart (refusals, errors, latency), and a credential per service for the token sync; the Tokens page shows each token's request rate and its last 30 minutes, like Streams and Endpoints.
+
+### Changed: theme, language and shortcuts moved to the top bar
+
+- The account menu now holds the version, Tokens, Docs and Sign out. Keyboard shortcuts, theme and language are icon buttons at the right of the breadcrumb.
+
+### Deprecation announced
+
+- Keys read from environment variables (`keys_from`) keep working in this release. **The next release deprecates them, targeted for January 2027**; this one changes nothing about them.
+
 ## [0.46.1] — 2026-11-16
 
 ### Fixed: the learned limit judges only a table that has a rhythm

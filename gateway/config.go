@@ -835,7 +835,7 @@ func (c *Config) check() error {
 		return err
 	}
 	c.Listen.communication = comm
-	if err := c.Listen.Auth.check(env, comm); err != nil {
+	if err := c.Listen.Auth.check(env, comm, c.Name); err != nil {
 		return err
 	}
 
