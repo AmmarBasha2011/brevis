@@ -306,7 +306,7 @@ func BuildEndpoint(e postgres.PublishedEndpoint, entries []postgres.CatalogEntry
 		case p.Type == "date":
 			pv.Accepts = "YYYY-MM-DD"
 		case p.Type == "period":
-			pv.Accepts = strings.Join(periods, ", ")
+			pv.Accepts = strings.Join(Periods, ", ")
 		}
 		v.Params = append(v.Params, pv)
 	}
@@ -394,12 +394,12 @@ type FormField struct {
 	MaxLen   int
 }
 
-// periods are what a period parameter accepts, in brevis-sql-api's order.
+// Periods are what a period parameter accepts, in brevis-sql-api's order.
 //
 // A LIST THIS CANNOT IMPORT, SO IT SAYS WHERE IT CAME FROM:
 // `sql/internal/api/period.go`, `periods` -- the engine imports nothing of
 // the sql module. If that one moves, this one moves.
-var periods = []string{"today", "yesterday", "last_7_days", "last_30_days", "last_week", "last_month", "month_to_date"}
+var Periods = []string{"today", "yesterday", "last_7_days", "last_30_days", "last_week", "last_month", "month_to_date"}
 
 // TryForm is the endpoint's parameters as a form, holding what was last sent
 // -- or, before anything was, each parameter's default.
@@ -413,7 +413,7 @@ func TryForm(params []catalog.EndpointParam, sent url.Values) []FormField {
 		case "bool":
 			f.Kind, f.Options = "select", []string{"true", "false"}
 		case "period":
-			f.Kind, f.Options = "select", periods
+			f.Kind, f.Options = "select", Periods
 		case "date":
 			f.Kind = "date"
 		case "int":

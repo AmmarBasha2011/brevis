@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
@@ -293,6 +294,10 @@ func New(cfg *Config, hooks *Hooks, opts ...Option) (*Server, error) {
 	// /health is outside the guard: a readiness probe has no credential, and
 	// one that needed a token would report the gateway down whenever the token
 	// was wrong -- which is a different outage from the one it exists to see.
+	// Behind the guard like every other path: an open document would list the
+	// paths the guard exists to keep unknown.
+	s.mux.HandleFunc("GET /openapi.json", serveOpenAPI(cfg))
+
 	s.mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, "ok\n")
@@ -317,6 +322,14 @@ func New(cfg *Config, hooks *Hooks, opts ...Option) (*Server, error) {
 		// are none) are accepted: never open.
 		s.tokens = newTokenSource(a.TokensFrom, bearer, tokensKind, cfg.Name, host, keys, TokensEvery, time.Now)
 		s.tokens.onRing = func(r ring) { s.keys.Store(&r) }
+		// The same manifest `gateway describe` prints, published by the token
+		// loop: see publishSelf. NEVER A REASON NOT TO START: a gateway that
+		// cannot describe itself still lands events, and says so.
+		if m, err := Describe(cfg, o.catalog, "", time.Now()); err != nil {
+			log.Printf("tokens: this gateway's manifest could not be built, so it is not published: %v", err)
+		} else if s.tokens.manifest, err = json.Marshal(m); err != nil {
+			log.Printf("tokens: this gateway's manifest could not be encoded, so it is not published: %v", err)
+		}
 		s.metrics.enableTokens(s.tokens)
 		keys = s.tokens.Ring()
 	}

@@ -199,3 +199,18 @@ func TestAnEndpointWithNoManifestReadsZeroed(t *testing.T) {
 		t.Errorf("an endpoint with no manifest = %+v %v %v", got.Manifest, found, err)
 	}
 }
+
+func TestAnAPIsPublicURLIsKept(t *testing.T) {
+	pool := endpointsDB(t)
+	ctx := context.Background()
+	repo := postgres.NewEndpointRepo(pool)
+	m := api("metrics-api", endpoint("clicks", "/v1/clicks"))
+	m.PublicURL = "https://api.example.com"
+	if err := repo.Publish(ctx, m, time.Now(), "test"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.List(ctx)
+	if err != nil || len(got) != 1 || got[0].Manifest.PublicURL != "https://api.example.com" {
+		t.Fatalf("%+v, %v", got, err)
+	}
+}

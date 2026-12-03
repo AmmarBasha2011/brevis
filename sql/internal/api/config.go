@@ -11,6 +11,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -39,6 +40,10 @@ type Config struct {
 	// ConnectionID is where the connection reaches, from the registry: part
 	// of every cache key, so two deployments' answers never meet.
 	ConnectionID string `yaml:"-"`
+
+	// PublicURL is where callers reach this API, for the OpenAPI document's
+	// `servers`. Optional: without it the endpoints are described with no host.
+	PublicURL string `yaml:"public_url"`
 
 	// Timezone is the IANA zone `period` resolves in. UTC when absent.
 	Timezone  string      `yaml:"timezone"`
@@ -74,6 +79,10 @@ type Config struct {
 
 	// Audit receives one JSON line per request. Nil writes none.
 	Audit io.Writer `yaml:"-"`
+
+	// Manifest is the file's `describe` output, which the token loop
+	// publishes to the engine; nil publishes nothing.
+	Manifest []byte `yaml:"-"`
 
 	// Env is BREVIS_ENV, read by the binary and never from the file: a file
 	// that could declare itself local would be a file that turns off
@@ -168,6 +177,9 @@ func Load(path string, reg *connections.Registry, hooks *Hooks) (*Config, error)
 		return nil, fmt.Errorf("`connection` is %q, and the registry declares: %s", cfg.Connection, declared(reg))
 	}
 	cfg.Dialect, cfg.Open = d, open
+	if err := checkPublicURL(cfg.PublicURL); err != nil {
+		return nil, err
+	}
 	cfg.ConnectionID, _ = reg.Identity(cfg.Connection)
 	if err := cfg.Limits.check("the file's"); err != nil {
 		return nil, err
@@ -432,4 +444,18 @@ func orNone(names []string) string {
 		return "none"
 	}
 	return strings.Join(names, ", ")
+}
+
+// checkPublicURL refuses a `public_url` a client could not call: absolute
+// http(s), and no credentials or query, since the document hands it out.
+func checkPublicURL(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("`public_url` is %q; it must be an absolute http(s) URL with no credentials, query or fragment", raw)
+	}
+	return nil
 }

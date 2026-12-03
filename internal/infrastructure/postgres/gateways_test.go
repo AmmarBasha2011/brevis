@@ -2,6 +2,7 @@ package postgres_test
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -14,7 +15,7 @@ func gatewaysDB(t *testing.T) *postgres.Pool {
 	t.Helper()
 	pool := loadDB(t)
 	if _, err := pool.Exec(context.Background(),
-		`TRUNCATE gateway_destinations, gateway_streams, gateway_config_history, writer_configs CASCADE`); err != nil {
+		`TRUNCATE gateway_destinations, gateway_streams, gateway_manifests, gateway_config_history, writer_configs CASCADE`); err != nil {
 		t.Fatal(err)
 	}
 	return pool
@@ -303,5 +304,147 @@ func TestStreamConfigsAreEveryStreamsCurrentConfiguration(t *testing.T) {
 	}
 	if v1, ok := got[postgres.StreamKey{Gateway: "legacy_edge", Path: "/v1/clicks"}]; ok && v1 != nil {
 		t.Errorf("a version-1 stream has a configuration: %+v", v1)
+	}
+}
+
+// The OpenAPI document reads each stream with its gateway's address; an
+// unpublished gateway takes its address with it.
+func TestStreamsCarryTheGatewaysPublicURL(t *testing.T) {
+	pool := gatewaysDB(t)
+	ctx := context.Background()
+	repo := postgres.NewGatewayRepo(pool)
+	m := manifest(catalog.ManifestStream{Name: "clicks", Path: "/v1/clicks",
+		Fields: []catalog.ManifestField{{Path: "format", Value: "json"}}})
+	m.PublicURL = "https://ingest.example.com"
+	if err := repo.Publish(ctx, m, time.Now(), "test"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.Streams(ctx)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("%v, %v", got, err)
+	}
+	if s := got[0]; s.PublicURL != "https://ingest.example.com" || s.Name != "clicks" || len(s.Fields) != 1 {
+		t.Errorf("stream = %+v", s)
+	}
+	if _, err := repo.Unpublish(ctx, "edge", "test"); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM gateway_manifests`).Scan(&n); err != nil || n != 0 {
+		t.Errorf("gateway_manifests rows after unpublish = %d, %v", n, err)
+	}
+}
+
+// SILENCE, AND ONLY GUARDED SILENCE: a published service with no token sync
+// and no metrics scrape for `after` is silent; one with either sign, one that
+// never synced (the CLI's), one inside the engine's own watch, and everybody
+// while nobody shows a sign, are not.
+func TestSilentFindsOnlyServicesWithNoSignOfLife(t *testing.T) {
+	pool := gatewaysDB(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `TRUNCATE api_token_syncs, metric_sources, api_endpoints, api_manifests, engine_watch`); err != nil {
+		t.Fatal(err)
+	}
+	p := postgres.NewPublishers(pool)
+	for _, gw := range []string{"gone", "alive", "scraped", "cli-only"} {
+		m := manifest(catalog.ManifestStream{Path: "/v1/" + gw})
+		m.Gateway = gw
+		if err := p.PublishGateway(ctx, m, time.Now(), "test", postgres.By{Started: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sync := func(owner, instance string, ago time.Duration) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `INSERT INTO api_token_syncs (kind, owner, instance, version, seen_at)
+			VALUES ('gateway', $1, $2, 'v', now() - $3 * interval '1 second')`, owner, instance, ago.Seconds()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sync("gone", "pod-a", 48*time.Hour)
+	sync("gone", "pod-b", 30*time.Hour)
+	sync("alive", "pod-a", 72*time.Hour) // an old replica...
+	sync("alive", "pod-b", time.Minute)  // ...and a live one
+	sync("scraped", "pod-a", 48*time.Hour)
+	// Its sync is broken, its metrics are scraped: alive.
+	if _, err := pool.Exec(ctx, `INSERT INTO metric_sources (kind, owner, instance, started_at, interval_seconds, last_ok)
+		VALUES ('gateway', 'scraped', 'pod-a', now() - interval '3 days', 15, now() - interval '1 minute')`); err != nil {
+		t.Fatal(err)
+	}
+	longAgo := time.Now().Add(-7 * 24 * time.Hour)
+
+	got, err := p.Silent(ctx, 24*time.Hour, longAgo)
+	if err != nil || len(got) != 1 || got[0] != (postgres.SilentService{Kind: "gateway", Owner: "gone"}) {
+		t.Fatalf("silent = %v, %v", got, err)
+	}
+	if n, _ := p.Watched(ctx); n != 3 {
+		t.Errorf("watched = %d, want 3 (the CLI's is not)", n)
+	}
+	// The engine has watched for an hour only: nobody has been silent 24h of it.
+	if got, _ := p.Silent(ctx, 24*time.Hour, time.Now().Add(-time.Hour)); len(got) != 0 {
+		t.Errorf("inside the engine's watch, silent = %v", got)
+	}
+	if err := p.Unpublish(ctx, "gateway", "gone", "engine:silent"); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := p.Manifest(ctx, "gateway", "gone"); st.Present {
+		t.Error("an unpublished gateway still reads as published")
+	}
+
+	// Nobody showed a sign in fifteen minutes: the engine's silence, not theirs.
+	if _, err := pool.Exec(ctx, `UPDATE api_token_syncs SET seen_at = now() - interval '2 days';
+		UPDATE metric_sources SET last_ok = now() - interval '2 days'`); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.Silent(ctx, 24*time.Hour, longAgo); err != nil || len(got) != 0 {
+		t.Errorf("with nobody showing a sign, silent = %v, %v", got, err)
+	}
+}
+
+// The watch survives a restart and starts over after an outage.
+func TestTheEngineWatchStartsOverOnlyAfterAGap(t *testing.T) {
+	pool := gatewaysDB(t)
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `TRUNCATE engine_watch`); err != nil {
+		t.Fatal(err)
+	}
+	p := postgres.NewPublishers(pool)
+	first, err := p.Watch(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE engine_watch SET since = since - interval '3 days', last = now() - interval '5 minutes'`); err != nil {
+		t.Fatal(err)
+	}
+	if since, _ := p.Watch(ctx); !since.Before(first.Add(-48 * time.Hour)) {
+		t.Errorf("a 5-minute pause started the watch over: since = %v", since)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE engine_watch SET last = now() - interval '1 hour'`); err != nil {
+		t.Fatal(err)
+	}
+	if since, _ := p.Watch(ctx); time.Since(since) > time.Minute {
+		t.Errorf("an hour's outage did not start the watch over: since = %v", since)
+	}
+}
+
+// An older replica never overwrites a newer one's manifest; the CLI is a
+// replica started when it publishes.
+func TestAStalePublishIsRefused(t *testing.T) {
+	pool := gatewaysDB(t)
+	ctx := context.Background()
+	p := postgres.NewPublishers(pool)
+	now := time.Now()
+	m := manifest(catalog.ManifestStream{Path: "/v1/clicks"})
+	if err := p.PublishGateway(ctx, m, now, "test", postgres.By{Hash: "new", Started: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.PublishGateway(ctx, m, now, "test", postgres.By{Hash: "old", Started: now.Add(-time.Hour)}); !errors.Is(err, postgres.ErrStale) {
+		t.Errorf("an older replica's publish = %v, want ErrStale", err)
+	}
+	if st, _ := p.Manifest(ctx, "gateway", "edge"); st.Hash != "new" {
+		t.Errorf("hash = %q, want the newer replica's", st.Hash)
+	}
+	// The CLI is never refused, even dated before the replica.
+	if err := postgres.NewGatewayRepo(pool).Publish(ctx, m, now.Add(-time.Hour), "cli"); err != nil {
+		t.Errorf("the CLI: %v", err)
 	}
 }

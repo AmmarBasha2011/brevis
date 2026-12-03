@@ -1,0 +1,1047 @@
+# The engine's own API, written by hand: its handlers carry no metadata to
+# generate it from. openapi_test.go fails when a route registered in
+# internal/api is missing here, or one listed here is no longer registered.
+#
+# GET /api/openapi.json serves this document with every published gateway
+# stream and SQL API endpoint merged in, read from the database per request.
+#
+# Response schemas name each view's fields; nested views are left open
+# (`type: object`) where the console is their only reader.
+openapi: 3.1.0
+info:
+  title: Brevis
+  version: "1"
+  description: >-
+    The Brevis engine's API, and every published gateway stream and SQL API
+    endpoint. Engine routes use the console session (POST /api/login);
+    streams and endpoints use a token made in the console, sent to the
+    service's own address.
+servers:
+  # Relative: the engine that serves this document.
+  - url: /
+security:
+  - session: []
+tags:
+  - {name: session, description: Sign-in and the console's shell}
+  - {name: runs}
+  - {name: workflows}
+  - {name: catalog}
+  - {name: endpoints, description: "Published SQL API endpoints, as the console reads them"}
+  - {name: ingest, description: "Loads and gateway streams, as the console reads them"}
+  - {name: metrics}
+  - {name: sql, description: The console's SQL preview}
+  - {name: tokens, description: Tokens for gateways and SQL APIs}
+  - {name: events}
+  - {name: health}
+paths:
+  /health:
+    get:
+      tags: [health]
+      operationId: health
+      summary: "Liveness"
+      security: []
+      responses:
+        "200": {description: Alive, content: {application/json: {schema: {type: object, properties: {status: {type: string}}}}}}
+  /ready:
+    get:
+      tags: [health]
+      operationId: ready
+      summary: "Readiness, check by check"
+      security: []
+      responses:
+        "200": {$ref: "#/components/responses/Ready"}
+        "503": {$ref: "#/components/responses/Ready"}
+  /api/openapi.json:
+    get:
+      tags: [session]
+      operationId: openapi
+      summary: This document, with every published stream and endpoint
+      responses:
+        "200": {description: OpenAPI 3.1, content: {application/json: {schema: {type: object}}}}
+        "401": {$ref: "#/components/responses/Error"}
+  /api/login:
+    post:
+      tags: [session]
+      operationId: login
+      summary: "Sign in"
+      security: []
+      description: Exists only when the console has a credential. Sets the brevis_session cookie (12 hours).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [user, password]
+              properties: {user: {type: string}, password: {type: string}, next: {type: string}}
+      responses:
+        "200": {description: Signed in, content: {application/json: {schema: {type: object, properties: {next: {type: string}}}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "415": {$ref: "#/components/responses/Error"}
+        "429": {$ref: "#/components/responses/Error"}
+  /api/logout:
+    post:
+      tags: [session]
+      operationId: logout
+      summary: "Sign out"
+      security: []
+      requestBody: {content: {application/json: {schema: {type: object}}}}
+      responses:
+        "204": {description: Signed out}
+        "403": {$ref: "#/components/responses/Error"}
+        "415": {$ref: "#/components/responses/Error"}
+  /api/session:
+    get:
+      tags: [session]
+      operationId: session
+      summary: "The signed-in operator"
+      responses:
+        "200": {description: The operator, content: {application/json: {schema: {type: object, properties: {operator: {type: string}, lang: {type: string}}}}}}
+        "401": {$ref: "#/components/responses/Error"}
+  /api/config:
+    get:
+      tags: [session]
+      operationId: config
+      summary: "Brand and enabled features"
+      security: []
+      description: Public; version is empty and sql false for an anonymous caller.
+      responses:
+        "200":
+          description: Brand and features
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: {brand: {type: object}, version: {type: string}, sql: {type: boolean}}
+  /api/messages:
+    get:
+      tags: [session]
+      operationId: messages
+      summary: "The console's messages for a language"
+      security: []
+      description: The console's message catalog for the caller's language. Honors If-None-Match.
+      responses:
+        "200": {description: Messages by key, content: {application/json: {schema: {type: object, additionalProperties: true}}}}
+        "304": {description: Not modified}
+  /api/projects:
+    get:
+      tags: [session]
+      operationId: listProjects
+      summary: "List projects"
+      responses:
+        "200":
+          description: Projects
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties: {slug: {type: string}, name: {type: string}, workflows: {type: integer}, runs: {type: integer}, createdAt: {type: string, format: date-time}}
+        "500": {$ref: "#/components/responses/Error"}
+  /api/nav/runs:
+    get:
+      tags: [session]
+      operationId: navBadges
+      summary: "Navigation badge counts"
+      responses:
+        "200": {description: Badge counts, content: {application/json: {schema: {type: object, properties: {failing: {type: integer}, running: {type: integer}, attention: {type: integer}}}}}}
+        "500": {$ref: "#/components/responses/Error"}
+  /api/release:
+    get:
+      tags: [session]
+      operationId: release
+      summary: "The latest Brevis release"
+      responses:
+        "200":
+          description: The latest release
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: {tag: {type: string}, url: {type: string}, notes: {type: string}, published: {type: string}, newer: {type: boolean}}
+        "204": {description: Nothing known}
+  /api/palette:
+    get:
+      tags: [session]
+      operationId: palette
+      summary: "The command palette's index"
+      responses:
+        "200": {description: The command palette's index, content: {application/json: {schema: {type: object, properties: {items: {type: array, items: {type: object}}}}}}}
+        "500": {description: Internal error (text/plain)}
+  /api/events:
+    get:
+      tags: [events]
+      operationId: events
+      summary: "Subscribe to changes (server-sent events)"
+      description: >-
+        Server-sent events. `ready` first, then `change` with {"topic"} when a topic's data changes;
+        a keepalive comment every 20 seconds. At most 8 streams per client.
+      parameters:
+        - {name: topics, in: query, required: true, description: "Comma-separated: runs, workflows, catalog, ingest, overview, nav, metrics:streams, metrics:endpoints, metrics:tokens, run:<uuid>, workflow:<slug>", schema: {type: string}}
+      responses:
+        "200": {description: The stream, content: {text/event-stream: {schema: {type: string}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+  /api/overview:
+    get:
+      tags: [runs]
+      operationId: overview
+      summary: "Runs overview for a window"
+      parameters:
+        - {name: window, in: query, schema: {type: string, enum: [24h, 7d, 30d], default: 24h}}
+      responses:
+        "200":
+          description: The overview
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  window: {type: string}
+                  grain: {type: string, enum: [hour, day]}
+                  now: {type: string, format: date-time}
+                  queued: {type: integer}
+                  indicators: {type: object}
+                  buckets: {type: array, items: {type: object}}
+                  next: {type: array, items: {type: object}}
+                  recent: {type: array, items: {$ref: "#/components/schemas/Run"}}
+                  events: {type: array, items: {type: object}}
+        "500": {$ref: "#/components/responses/Error"}
+        "503": {$ref: "#/components/responses/Error"}
+  /api/overview/attention:
+    get:
+      tags: [runs]
+      operationId: overviewAttention
+      summary: "What needs attention"
+      responses:
+        "200":
+          description: What needs attention
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  total: {type: integer}
+                  more: {type: integer}
+                  targetsMore: {type: integer}
+                  streamsMore: {type: integer}
+                  items: {type: array, items: {type: object}}
+                  targets: {type: array, items: {type: object}}
+                  streams: {type: array, items: {type: object}}
+        "500": {$ref: "#/components/responses/Error"}
+  /api/runs:
+    get:
+      tags: [runs]
+      operationId: listRuns
+      summary: "List runs"
+      parameters:
+        - {name: state, in: query, schema: {$ref: "#/components/schemas/RunState"}}
+        - {name: workflow, in: query, schema: {type: string}}
+        - {name: from, in: query, schema: {type: string, format: date-time}}
+        - {name: to, in: query, schema: {type: string, format: date-time}}
+        - {$ref: "#/components/parameters/Page"}
+      responses:
+        "200":
+          description: A page of runs (25 per page)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  runs: {type: array, items: {$ref: "#/components/schemas/Run"}}
+                  total: {type: integer}
+                  page: {type: integer}
+                  perPage: {type: integer}
+                  pages: {type: integer}
+                  filter: {type: object}
+                  counts: {type: object}
+                  byState: {type: object, additionalProperties: {type: integer}}
+        "500": {$ref: "#/components/responses/Error"}
+  /api/runs/{id}:
+    get:
+      tags: [runs]
+      operationId: getRun
+      summary: "Get a run"
+      parameters: [{$ref: "#/components/parameters/RunID"}]
+      responses:
+        "200":
+          description: The run, its steps, log and alerts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id: {type: string, format: uuid}
+                  workflow: {type: string}
+                  status: {type: string}
+                  attempt: {type: integer}
+                  inFlight: {type: boolean}
+                  terminal: {type: boolean}
+                  canceling: {type: boolean}
+                  trigger: {type: string}
+                  createdAt: {type: string, format: date-time}
+                  startedAt: {type: string, format: date-time}
+                  finishedAt: {type: string, format: date-time}
+                  durationMs: {type: integer}
+                  err: {type: string}
+                  phases: {type: array, items: {type: object}}
+                  params: {type: array, items: {type: object}}
+                  steps: {type: array, items: {type: object}}
+                  alerts: {type: array, items: {type: object}}
+                  log: {type: object}
+        "404": {$ref: "#/components/responses/Error"}
+        "500": {$ref: "#/components/responses/Error"}
+  /api/runs/{id}/graph:
+    get:
+      tags: [runs]
+      operationId: getRunGraph
+      summary: "A run's graph"
+      parameters: [{$ref: "#/components/parameters/RunID"}]
+      responses:
+        "200": {$ref: "#/components/responses/Graph"}
+        "400": {description: Invalid id (text/plain)}
+        "404": {description: Not found (text/plain)}
+        "422": {description: Invalid graph (text/plain)}
+  /api/runs/{id}/cancel:
+    post:
+      tags: [runs]
+      operationId: cancelRun
+      summary: "Cancel a run"
+      parameters: [{$ref: "#/components/parameters/RunID"}]
+      responses:
+        "200": {description: Canceled or requested, content: {application/json: {schema: {type: object, properties: {outcome: {type: string, enum: [requested, canceled]}, status: {type: string}}}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "500": {$ref: "#/components/responses/Error"}
+  /runs/{id}/log.txt:
+    get:
+      tags: [runs]
+      operationId: getRunLog
+      summary: "Download a run's log"
+      parameters: [{$ref: "#/components/parameters/RunID"}]
+      responses:
+        "200": {description: "The run's log, as a download", content: {text/plain: {schema: {type: string}}}}
+        "404": {description: Not found (text/plain)}
+  /api/workflows:
+    get:
+      tags: [workflows]
+      operationId: listWorkflows
+      summary: "List workflows"
+      parameters:
+        - {name: q, in: query, schema: {type: string}}
+        - {name: state, in: query, schema: {type: string, enum: [failing, running, paused, manual]}}
+        - {name: active, in: query, schema: {type: string, enum: [active, paused]}}
+        - {name: lang, in: query, schema: {type: string, pattern: "^[a-z0-9-]{1,40}$"}}
+        - {name: tag, in: query, schema: {type: array, items: {type: string}}, explode: true}
+        - {name: project, in: query, schema: {type: string}}
+        - {name: sort, in: query, schema: {type: string, enum: [workflow, schedule, next, last]}}
+        - {name: dir, in: query, schema: {type: string, enum: [asc, desc]}}
+        - {$ref: "#/components/parameters/Page"}
+      responses:
+        "200":
+          description: A page of workflows
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  filter: {type: object}
+                  rows: {type: array, items: {type: object}}
+                  counts: {type: object, additionalProperties: {type: integer}}
+                  tags: {type: array, items: {type: string}}
+                  langs: {type: array, items: {type: object}}
+                  total: {type: integer}
+                  filtered: {type: integer}
+        "500": {$ref: "#/components/responses/Error"}
+  /api/workflows/{slug}:
+    get:
+      tags: [workflows]
+      operationId: getWorkflow
+      summary: "Get a workflow"
+      parameters:
+        - {$ref: "#/components/parameters/Slug"}
+        - {name: day, in: query, schema: {type: string, format: date}}
+      responses:
+        "200":
+          description: The workflow, its schedule, steps, runs and parameters
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  slug: {type: string}
+                  description: {type: string}
+                  project: {type: string}
+                  active: {type: boolean}
+                  cron: {type: string}
+                  timezone: {type: string}
+                  nextRun: {type: string, format: date-time}
+                  steps: {type: array, items: {type: object}}
+                  runs: {type: array, items: {type: object}}
+                  params: {type: array, items: {type: object}}
+                  yaml: {type: string}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/workflows/{slug}/graph:
+    get:
+      tags: [workflows]
+      operationId: getWorkflowGraph
+      summary: "A workflow's graph"
+      parameters: [{$ref: "#/components/parameters/Slug"}]
+      responses:
+        "200": {$ref: "#/components/responses/Graph"}
+        "404": {description: Not found (text/plain)}
+        "422": {description: Invalid graph (text/plain)}
+  /api/workflows/{slug}/toggle:
+    post:
+      tags: [workflows]
+      operationId: toggleWorkflow
+      summary: "Pause or resume a workflow's schedule"
+      description: Pauses or resumes the schedule.
+      parameters: [{$ref: "#/components/parameters/Slug"}]
+      responses:
+        "200": {description: The new state, content: {application/json: {schema: {type: object, properties: {active: {type: boolean}}}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "500": {$ref: "#/components/responses/Error"}
+  /api/workflows/{slug}/trigger:
+    post:
+      tags: [workflows]
+      operationId: triggerWorkflow
+      summary: "Trigger a workflow"
+      parameters: [{$ref: "#/components/parameters/Slug"}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                params: {type: object, additionalProperties: true, description: "A string, bool, number or flat list per parameter"}
+                slot: {type: string, description: A scheduled time to run as}
+                from_run: {type: string, format: uuid, description: Rerun with this run's parameters}
+      responses:
+        "201": {description: Queued, content: {application/json: {schema: {type: object, properties: {runId: {type: string, format: uuid}, href: {type: string}}}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "500": {$ref: "#/components/responses/Error"}
+  /workflows/{slug}/trigger:
+    post:
+      tags: [workflows]
+      operationId: triggerWorkflowForm
+      summary: "Trigger a workflow (form post)"
+      description: The form post behind the console's button. Prefer POST /api/workflows/{slug}/trigger.
+      parameters: [{$ref: "#/components/parameters/Slug"}]
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: {type: object, additionalProperties: {type: string}, description: "param.<name>, when=now, slot, slot_at"}
+      responses:
+        "303": {description: To the run}
+        "400": {description: Refused (text/plain)}
+  /preferences/lang:
+    post:
+      tags: [session]
+      operationId: chooseLanguage
+      summary: "Choose the console's language"
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                lang: {type: string, enum: [en, es, pt-BR, fr, de, zh-CN, ja, ru, ko, hi, id]}
+                next: {type: string}
+      responses:
+        "303": {description: "Back, with the brevis_lang cookie set"}
+        "400": {description: Unknown language (text/plain)}
+  /api/catalog:
+    get:
+      tags: [catalog]
+      operationId: listCatalog
+      summary: "List destinations"
+      parameters:
+        - {name: q, in: query, schema: {type: string, maxLength: 200}}
+        - {name: status, in: query, schema: {type: string, enum: [attention, on_time, late, stale, paused, unscheduled, continuous, unidentified]}}
+        - {name: kind, in: query, schema: {$ref: "#/components/schemas/Kind"}}
+        - {name: source, in: query, schema: {type: string, enum: [http, file, database, other, none]}}
+        - {name: legacy, in: query, schema: {type: string, enum: ["1"]}}
+      responses:
+        "200":
+          description: Every destination Brevis writes
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  now: {type: string, format: date-time}
+                  kinds: {type: array, items: {type: string}}
+                  total: {type: integer}
+                  shown: {type: integer}
+                  counts: {type: object, additionalProperties: {type: integer}}
+                  rows: {type: array, items: {type: object}}
+        "404": {$ref: "#/components/responses/Error"}
+        "500": {$ref: "#/components/responses/Error"}
+  /api/catalog/target:
+    get:
+      tags: [catalog]
+      operationId: getCatalogTarget
+      summary: "Get a destination"
+      parameters:
+        - {name: u, in: query, required: true, description: The destination's URI, schema: {type: string, maxLength: 512}}
+      responses:
+        "200":
+          description: One destination, its writers and readers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  row: {type: object}
+                  writers: {type: array, items: {type: object}}
+                  readBy: {type: array, items: {type: object}}
+                  configs: {type: array, items: {type: object}}
+                  sql: {type: boolean}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "500": {$ref: "#/components/responses/Error"}
+  /api/endpoints:
+    get:
+      tags: [endpoints]
+      operationId: listEndpoints
+      summary: "List published endpoints"
+      parameters:
+        - {name: q, in: query, schema: {type: string}}
+        - {name: api, in: query, schema: {type: string}}
+        - {name: state, in: query, schema: {type: string, enum: [fresh, stale]}}
+      responses:
+        "200":
+          description: Every published endpoint
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  now: {type: string, format: date-time}
+                  total: {type: integer}
+                  apis: {type: integer}
+                  fresh: {type: integer}
+                  stale: {type: integer}
+                  rows: {type: array, items: {type: object}}
+        "500": {$ref: "#/components/responses/Error"}
+  /api/endpoints/{api}/{name}:
+    get:
+      tags: [endpoints]
+      operationId: getEndpoint
+      summary: "Get a published endpoint"
+      parameters: [{$ref: "#/components/parameters/API"}, {$ref: "#/components/parameters/EndpointName"}]
+      responses:
+        "200":
+          description: One endpoint, its lineage, cache, parameters and limits
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  api: {type: string}
+                  name: {type: string}
+                  path: {type: string}
+                  publishedAt: {type: string, format: date-time}
+                  lineage: {type: array, items: {type: object}}
+                  cache: {type: object}
+                  params: {type: array, items: {type: object}}
+                  limits: {type: object}
+                  canRun: {type: boolean}
+        "404": {$ref: "#/components/responses/Error"}
+        "500": {$ref: "#/components/responses/Error"}
+  /api/endpoints/{api}/{name}/call:
+    post:
+      tags: [endpoints]
+      operationId: callEndpoint
+      summary: "Call an endpoint through the engine"
+      description: Runs the endpoint through the engine (the console's Try it). Needs a console login and the API's address configured.
+      parameters: [{$ref: "#/components/parameters/API"}, {$ref: "#/components/parameters/EndpointName"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, properties: {params: {type: object, additionalProperties: {type: string}}}}
+      responses:
+        "200":
+          description: What the API answered
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: integer}
+                  statusText: {type: string}
+                  cache: {type: string}
+                  millis: {type: integer}
+                  received: {type: integer}
+                  truncated: {type: boolean}
+                  columns: {type: array, items: {type: string}}
+                  rows: {type: array, items: {type: array, items: {type: string}}}
+                  error: {type: string}
+        "400": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "415": {$ref: "#/components/responses/Error"}
+        "502": {$ref: "#/components/responses/Error"}
+  /api/endpoints/metrics:
+    get:
+      tags: [metrics]
+      operationId: endpointsMetrics
+      summary: "Metrics of every endpoint"
+      parameters: [{$ref: "#/components/parameters/Minutes"}]
+      responses: &metrics
+        "200": {$ref: "#/components/responses/Metrics"}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "500": {$ref: "#/components/responses/Error"}
+  /api/endpoints/{api}/{name}/metrics:
+    get:
+      tags: [metrics]
+      operationId: endpointMetrics
+      summary: "An endpoint's metrics"
+      parameters: [{$ref: "#/components/parameters/API"}, {$ref: "#/components/parameters/EndpointName"}, {$ref: "#/components/parameters/Minutes"}]
+      responses: *metrics
+  /api/ingest/loads:
+    get:
+      tags: [ingest]
+      operationId: listLoads
+      summary: "List loads"
+      parameters:
+        - {name: q, in: query, schema: {type: string}}
+        - {name: status, in: query, schema: {type: string}}
+        - {name: source, in: query, schema: {type: string}}
+        - {name: legacy, in: query, schema: {type: string, enum: ["1"]}}
+      responses:
+        "200":
+          description: Every workflow step that loads a destination
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rows: {type: array, items: {type: object}}
+                  total: {type: integer}
+                  workflows: {type: integer}
+                  counts: {type: object}
+                  filter: {type: object}
+        "500": {$ref: "#/components/responses/Error"}
+  /api/ingest/loads/{workflow}/{step}:
+    get:
+      tags: [ingest]
+      operationId: getLoad
+      summary: "Get a load"
+      parameters:
+        - {name: workflow, in: path, required: true, schema: {type: string}}
+        - {name: step, in: path, required: true, schema: {type: string}}
+        - {name: target, in: query, description: Needed when the step writes several destinations, schema: {type: string}}
+      responses:
+        "200":
+          description: One load
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  workflow: {type: string}
+                  step: {type: string}
+                  choices: {type: array, items: {type: object}}
+                  choosing: {type: boolean}
+                  detail: {type: object}
+        "404": {$ref: "#/components/responses/Error"}
+        "500": {$ref: "#/components/responses/Error"}
+  /api/ingest/streams:
+    get:
+      tags: [ingest]
+      operationId: listStreams
+      summary: "List gateway streams"
+      parameters:
+        - {name: q, in: query, schema: {type: string}}
+        - {name: kind, in: query, schema: {$ref: "#/components/schemas/Kind"}}
+      responses:
+        "200":
+          description: Every published gateway stream and its health
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rows: {type: array, items: {type: object}}
+                  total: {type: integer}
+                  gateways: {type: integer}
+                  healthCounts: {type: object}
+                  filter: {type: object}
+        "500": {$ref: "#/components/responses/Error"}
+  /api/ingest/streams/{gateway}/{path}:
+    get:
+      tags: [ingest]
+      operationId: getStream
+      summary: "Get a gateway stream"
+      parameters:
+        - {$ref: "#/components/parameters/Gateway"}
+        - {$ref: "#/components/parameters/StreamPath"}
+      responses:
+        "200":
+          description: One stream, its configuration and health
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  gateway: {type: string}
+                  path: {type: string}
+                  format: {type: string}
+                  publishedAt: {type: string, format: date-time}
+                  health: {type: object}
+                  cards: {type: array, items: {type: object}}
+                  yaml: {type: string}
+                  testEvent: {type: object}
+        "404": {$ref: "#/components/responses/Error"}
+        "500": {$ref: "#/components/responses/Error"}
+  /api/ingest/metrics/streams:
+    get:
+      tags: [metrics]
+      operationId: streamsMetrics
+      summary: "Metrics of every stream"
+      parameters: [{$ref: "#/components/parameters/Minutes"}]
+      responses: *metrics
+  /api/ingest/metrics/streams/{gateway}/{path}:
+    get:
+      tags: [metrics]
+      operationId: streamMetrics
+      summary: "A stream's metrics"
+      parameters: [{$ref: "#/components/parameters/Gateway"}, {$ref: "#/components/parameters/StreamPath"}, {$ref: "#/components/parameters/Minutes"}]
+      responses: *metrics
+  /api/metrics/tokens:
+    get:
+      tags: [metrics]
+      operationId: tokensMetrics
+      summary: "Metrics of every token"
+      parameters: [{$ref: "#/components/parameters/Minutes"}]
+      responses: *metrics
+  /api/tokens/{id}/metrics:
+    get:
+      tags: [metrics]
+      operationId: tokenMetrics
+      summary: "A token's metrics"
+      parameters: [{$ref: "#/components/parameters/TokenID"}, {$ref: "#/components/parameters/Minutes"}]
+      responses: *metrics
+  /api/sql/state:
+    get:
+      tags: [sql]
+      operationId: sqlState
+      summary: "SQL preview state"
+      parameters:
+        - {name: target, in: query, schema: {type: string}}
+        - {name: connection, in: query, schema: {type: string}}
+      responses:
+        "200":
+          description: Connections, the schema tree and history
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  connections: {type: array, items: {type: object}}
+                  target: {type: string}
+                  statement: {type: string}
+                  tree: {type: object}
+                  history: {type: array, items: {type: string}}
+        "404": {$ref: "#/components/responses/Error"}
+        "500": {$ref: "#/components/responses/Error"}
+  /api/sql/tree:
+    get:
+      tags: [sql]
+      operationId: sqlTree
+      summary: "A destination's schemas and tables"
+      parameters: [{name: target, in: query, required: true, schema: {type: string}}]
+      responses:
+        "200": {description: Schemas and tables, content: {application/json: {schema: {type: object}}}}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/sql/describe:
+    get:
+      tags: [sql]
+      operationId: sqlDescribe
+      summary: "A table's columns"
+      parameters:
+        - {name: target, in: query, required: true, schema: {type: string}}
+        - {name: schema, in: query, required: true, schema: {type: string}}
+        - {name: name, in: query, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: A table's columns
+          content:
+            application/json:
+              schema:
+                type: object
+                properties: {columns: {type: array, items: {type: object, properties: {name: {type: string}, type: {type: string}}}}}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/sql/run:
+    post:
+      tags: [sql]
+      operationId: sqlRun
+      summary: "Run a SQL statement"
+      requestBody: {$ref: "#/components/requestBodies/SQL"}
+      responses:
+        "200":
+          description: The result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  columns: {type: array, items: {type: string}}
+                  rows: {type: array, items: {type: array, items: {}}}
+                  truncated: {type: boolean}
+                  limit: {type: integer}
+                  bytes: {type: integer}
+                  ms: {type: integer}
+                  wrote: {type: boolean}
+                  changed: {type: integer}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+        "502": {$ref: "#/components/responses/Error"}
+  /api/sql/cost:
+    post:
+      tags: [sql]
+      operationId: sqlCost
+      summary: "Estimate a statement's cost"
+      requestBody: {$ref: "#/components/requestBodies/SQL"}
+      responses:
+        "200": {description: The estimate, content: {application/json: {schema: {type: object, properties: {state: {type: string, enum: [priced, refused, unpriced]}, bytes: {type: integer}, why: {type: string}}}}}}
+        "204": {description: Nothing to estimate}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/tokens:
+    get:
+      tags: [tokens]
+      operationId: listTokens
+      summary: "List tokens"
+      responses:
+        "200":
+          description: Tokens, and which services synced them
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tokens: {type: array, items: {$ref: "#/components/schemas/Token"}}
+                  syncs: {type: array, items: {type: object}}
+                  silent: {type: array, items: {type: object}}
+                  targets: {type: object}
+                  tenants: {type: array, items: {type: string}}
+        "403": {$ref: "#/components/responses/Error"}
+        "500": {$ref: "#/components/responses/Error"}
+    post:
+      tags: [tokens]
+      operationId: createToken
+      summary: "Create a token"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, kind, owner]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 80}
+                kind: {type: string, enum: [gateway, endpoints]}
+                owner: {type: string, maxLength: 128, description: The gateway's or SQL API's name}
+                tenant: {type: string, description: "Empty for a gateway; required for endpoints"}
+      responses:
+        "201": {$ref: "#/components/responses/TokenSecret"}
+        "400": {$ref: "#/components/responses/Error"}
+        "403": {$ref: "#/components/responses/Error"}
+  /api/tokens/{id}/rotate:
+    post:
+      tags: [tokens]
+      operationId: rotateToken
+      summary: "Rotate a token"
+      parameters: [{$ref: "#/components/parameters/TokenID"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties: {graceSeconds: {type: integer, enum: [0, 3600, 86400, 604800], description: How long the old secret keeps working}}
+      responses:
+        "200": {$ref: "#/components/responses/TokenSecret"}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /api/tokens/{id}/revoke:
+    post:
+      tags: [tokens]
+      operationId: revokeToken
+      summary: "Revoke a token"
+      parameters: [{$ref: "#/components/parameters/TokenID"}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, additionalProperties: false}}}}
+      responses:
+        "200": {description: Revoked, content: {application/json: {schema: {type: object, properties: {token: {$ref: "#/components/schemas/Token"}}}}}}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+  /api/internal/tokens:
+    post:
+      tags: [tokens]
+      operationId: syncTokens
+      summary: "A service's token sync"
+      description: How a gateway or SQL API fetches its tokens. Not for people.
+      security: [{service: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind, owner]
+              properties:
+                kind: {type: string, enum: [gateway, endpoints]}
+                owner: {type: string, maxLength: 128}
+                instance: {type: string, maxLength: 128}
+                have: {type: string, maxLength: 128, description: The list version the caller holds}
+                used: {type: array, maxItems: 1000, items: {type: string, maxLength: 64}}
+      responses:
+        "200":
+          description: The list's version, and the list when it changed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  version: {type: string}
+                  tokens: {type: array, items: {type: object, properties: {id: {type: string}, hash: {type: string}, tenant: {type: string}}}}
+                  publish: {type: boolean, description: "Send the manifest to POST /api/internal/publish: the console has none, or another one from a replica started no later (X-Brevis-Manifest-Hash, X-Brevis-Started)"}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+  /api/internal/publish:
+    post:
+      tags: [tokens]
+      operationId: servicePublish
+      summary: "A service publishes its own manifest"
+      description: >-
+        What a gateway or a SQL API sends when it starts: the output of its describe. The service's
+        sync credential publishes that service's manifest and no other. X-Brevis-Started says when the
+        replica started; one started before the replica whose manifest is published gets 409
+        manifest_stale. Not for people.
+      security: [{service: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [kind], properties: {kind: {type: string, enum: [gateway-manifest, endpoints]}}, additionalProperties: true}
+      responses:
+        "204": {description: Published}
+        "400": {$ref: "#/components/responses/Error"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "500": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    session: {type: apiKey, in: cookie, name: brevis_session, description: Set by POST /api/login}
+    service: {type: http, scheme: bearer, description: "hex HMAC-SHA256 of BREVIS_INTERNAL_TOKEN over \"kind|owner\""}
+    token: {type: http, scheme: bearer, description: "A token made in the console, for a gateway or a SQL API"}
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties: {error: {type: string, description: "A code, e.g. not_found, sign_in_required, invalid_params"}}
+      additionalProperties: true
+    RunState: {type: string, enum: [queued, running, success, failed, retrying, canceled]}
+    Kind: {type: string, enum: [bigquery, postgres, redshift, mysql, s3, gs, file, pubsub, iceberg]}
+    Run:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        workflow: {type: string}
+        status: {$ref: "#/components/schemas/RunState"}
+        trigger: {type: string}
+        attempt: {type: integer}
+        logicalDate: {type: string, format: date-time}
+        createdAt: {type: string, format: date-time}
+        startedAt: {type: string, format: date-time}
+        durationMs: {type: integer}
+        error: {type: string}
+    Token:
+      type: object
+      properties:
+        id: {type: string}
+        name: {type: string}
+        kind: {type: string, enum: [gateway, endpoints]}
+        owner: {type: string}
+        tenant: {type: string}
+        prefix: {type: string}
+        createdAt: {type: string, format: date-time}
+        rotatedAt: {type: string, format: date-time}
+        revokedAt: {type: string, format: date-time}
+        lastUsedAt: {type: string, format: date-time}
+        previousUntil: {type: string, format: date-time}
+    Snapshot:
+      type: object
+      properties:
+        configured: {type: boolean}
+        since: {type: string, format: date-time}
+        intervalSec: {type: integer}
+        window: {type: object}
+        owners: {type: array, items: {type: object}}
+        total: {type: object}
+        entities: {type: array, items: {type: object}}
+  parameters:
+    Page: {name: page, in: query, schema: {type: integer, minimum: 1, default: 1}}
+    Minutes: {name: minutes, in: query, schema: {type: integer, minimum: 1, maximum: 180}}
+    RunID: {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    Slug: {name: slug, in: path, required: true, schema: {type: string}}
+    API: {name: api, in: path, required: true, schema: {type: string}}
+    EndpointName: {name: name, in: path, required: true, schema: {type: string}}
+    Gateway: {name: gateway, in: path, required: true, schema: {type: string}}
+    StreamPath: {name: path, in: path, required: true, description: "The stream's path without its leading slash; may hold slashes", schema: {type: string}}
+    TokenID: {name: id, in: path, required: true, schema: {type: string}}
+  requestBodies:
+    SQL:
+      required: true
+      content:
+        application/json:
+          schema: {type: object, required: [target, q], properties: {target: {type: string}, q: {type: string}}}
+  responses:
+    Error:
+      description: Refused
+      content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}
+    Ready:
+      description: Each check's state
+      content:
+        application/json:
+          schema: {type: object, properties: {status: {type: string, enum: [ok, unavailable]}, checks: {type: object, additionalProperties: {type: string}}}}
+    Graph:
+      description: The graph's nodes and edges
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              slug: {type: string}
+              run_id: {type: string}
+              status: {type: string}
+              terminal: {type: boolean}
+              nodes: {type: array, items: {type: object}}
+              edges: {type: array, items: {type: object}}
+    TokenSecret:
+      description: The token, and its secret, shown this once
+      content:
+        application/json:
+          schema: {type: object, properties: {token: {$ref: "#/components/schemas/Token"}, secret: {type: string}}}
+    Metrics:
+      description: A metrics snapshot
+      content: {application/json: {schema: {$ref: "#/components/schemas/Snapshot"}}}

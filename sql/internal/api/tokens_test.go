@@ -28,6 +28,14 @@ type fakeEngine struct {
 	redirect bool
 	asked    []syncAsk
 	srv      *httptest.Server
+
+	// published is every body POSTed to /api/internal/publish; publishOff
+	// answers 404 there, as an engine without the route does.
+	published  [][]byte
+	publishOff bool
+	askPublish bool // the sync answers publish: true
+	stale      bool // the publish answers 409
+	headers    http.Header
 }
 
 type syncAsk struct {
@@ -47,6 +55,20 @@ func newFakeEngine(t *testing.T) *fakeEngine {
 			return
 		}
 		body, _ := io.ReadAll(r.Body)
+		if r.URL.Path == "/api/internal/publish" {
+			if e.stale {
+				w.WriteHeader(http.StatusConflict)
+				return
+			}
+			if e.publishOff {
+				http.NotFound(w, r)
+				return
+			}
+			e.published = append(e.published, body)
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		e.headers = r.Header.Clone()
 		var ask syncAsk
 		_ = json.Unmarshal(body, &ask)
 		ask.Auth = r.Header.Get("Authorization")
@@ -64,6 +86,9 @@ func newFakeEngine(t *testing.T) *fakeEngine {
 			return
 		}
 		out := map[string]any{"version": e.version}
+		if e.askPublish {
+			out["publish"] = true
+		}
 		if ask.Have != e.version {
 			out["tokens"] = e.tokens
 		}

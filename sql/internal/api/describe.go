@@ -29,6 +29,7 @@ type Manifest struct {
 	Version    int                `json:"version"`
 	Kind       string             `json:"kind"`
 	Name       string             `json:"name"`
+	PublicURL  string             `json:"public_url,omitempty"`
 	Connection string             `json:"connection"`
 	Dialect    string             `json:"dialect"`
 	Cache      *ManifestCache     `json:"cache,omitempty"`
@@ -88,7 +89,7 @@ func Describe(path string, cfg *Config, reg *connections.Registry) ([]byte, erro
 	}
 	root := mappingOf(&doc)
 
-	m := Manifest{Version: ManifestVersion, Kind: "endpoints", Name: cfg.Name,
+	m := Manifest{Version: ManifestVersion, Kind: "endpoints", Name: cfg.Name, PublicURL: cfg.PublicURL,
 		Connection: cfg.Connection, Dialect: cfg.Dialect.Name(), Endpoints: []ManifestEndpoint{}}
 	if cfg.Cache != nil {
 		m.Cache = &ManifestCache{Type: cfg.Cache.Type, AddrFrom: cfg.Cache.AddrFrom,

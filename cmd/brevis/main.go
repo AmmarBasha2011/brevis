@@ -1487,6 +1487,8 @@ func serve(ctx context.Context) error {
 		// What each brevis-sql-api was published with, from this database:
 		// the engine reads no API and no API reaches it.
 		WithEndpoints(postgres.NewEndpointRepo(pool)).
+		WithStreams(postgres.NewGatewayRepo(pool)).
+		WithPublishers(postgres.NewPublishers(pool)).
 		WithEndpointCalls(calls, cfg.Auth).
 		// The API tokens of gateways and SQL APIs, minted from the console.
 		WithTokens(postgres.NewAPITokenRepo(pool)).
@@ -1524,6 +1526,16 @@ func serve(ctx context.Context) error {
 				"why", "an unauthenticated console must not hand out every table in the warehouse",
 				"hint", "set BREVIS_AUTH_USER and BREVIS_AUTH_PASSWORD_HASH")
 		}
+	}
+
+	// Services that stopped syncing leave the console by themselves; only
+	// where they sync at all, which BREVIS_INTERNAL_TOKEN turns on.
+	// One engine process at a time: the others wait on the lock and take over
+	// when its holder dies.
+	if cfg.InternalToken != "" && cfg.UnpublishAfter > 0 {
+		go pool.RunExclusive(ctx, postgres.SweepLockKey, time.Minute, log, func(ctx context.Context) {
+			api.SweepSilent(ctx, postgres.NewPublishers(pool), cfg.UnpublishAfter, log)
+		})
 	}
 
 	failures := make(chan error, 1)

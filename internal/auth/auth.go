@@ -277,7 +277,9 @@ func free(path string) bool {
 	// The gateways and SQL APIs fetch their API tokens here. They have no
 	// session, and the handler checks its own bearer (BREVIS_INTERNAL_TOKEN)
 	// and answers 401 without it, and 404 while none is configured.
-	case "/api/internal/tokens":
+	// /api/internal/publish is where they publish their manifests, under the
+	// same bearer: the handler is the whole check, as above.
+	case "/api/internal/tokens", "/api/internal/publish":
 		return true
 	}
 	// /static/ is the build's hashed JS and CSS: a bundle holds no secret (it

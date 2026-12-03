@@ -17,6 +17,7 @@ type Endpoints struct {
 	Version    int               `json:"version"`
 	Kind       string            `json:"kind"`
 	Name       string            `json:"name"`
+	PublicURL  string            `json:"public_url,omitempty"`
 	Connection string            `json:"connection"`
 	Dialect    string            `json:"dialect"`
 	Cache      *EndpointsCache   `json:"cache,omitempty"`
@@ -90,6 +91,9 @@ func ParseEndpoints(data []byte) (Endpoints, error) {
 		if err := nameIsClean(what, v); err != nil {
 			return Endpoints{}, err
 		}
+	}
+	if err := checkPublicURL(m.PublicURL); err != nil {
+		return Endpoints{}, err
 	}
 	if c := m.Cache; c != nil {
 		if !variableName.MatchString(c.AddrFrom) {

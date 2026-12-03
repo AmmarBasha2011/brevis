@@ -36,8 +36,8 @@ type PublishedEndpoint struct {
 // APIManifest is an API's own settings, kept beside its endpoints by the
 // same publish (screen-endpoints). Cache is nil for an API with none.
 type APIManifest struct {
-	Connection, Dialect string
-	Cache               *catalog.EndpointsCache
+	Connection, Dialect, PublicURL string
+	Cache                          *catalog.EndpointsCache
 }
 
 // Publish replaces one API's endpoints with the manifest's, in one
@@ -51,6 +51,11 @@ type APIManifest struct {
 //
 // The manifest must already have been through catalog.ParseEndpoints.
 func (r *EndpointRepo) Publish(ctx context.Context, m catalog.Endpoints, at time.Time, actor string) error {
+	return r.PublishBy(ctx, m, at, actor, By{Started: at})
+}
+
+// PublishBy is Publish, as `by`; see GatewayRepo.PublishBy.
+func (r *EndpointRepo) PublishBy(ctx context.Context, m catalog.Endpoints, at time.Time, actor string, by By) error {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -58,6 +63,14 @@ func (r *EndpointRepo) Publish(ctx context.Context, m catalog.Endpoints, at time
 	defer func() { _ = tx.Rollback(ctx) }()
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, endpointsLock(m.Name)); err != nil {
 		return err
+	}
+	var newer bool
+	if err := tx.QueryRow(ctx, `SELECT $3 <> '' AND EXISTS (SELECT 1 FROM api_manifests WHERE api = $1 AND started_at > $2)`,
+		m.Name, by.Started, by.Hash).Scan(&newer); err != nil {
+		return err
+	}
+	if newer {
+		return ErrStale
 	}
 	before, err := publishedConfigs(ctx, tx, m.Name)
 	if err != nil {
@@ -97,11 +110,12 @@ func (r *EndpointRepo) Publish(ctx context.Context, m catalog.Endpoints, at time
 		}
 	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO api_manifests (api, connection, dialect, cache, published_at)
-		VALUES ($1, $2, $3, $4, $5)
+		INSERT INTO api_manifests (api, connection, dialect, cache, published_at, public_url, manifest_hash, started_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 		ON CONFLICT (api) DO UPDATE SET connection = EXCLUDED.connection, dialect = EXCLUDED.dialect,
-			cache = EXCLUDED.cache, published_at = EXCLUDED.published_at`,
-		m.Name, m.Connection, m.Dialect, cache, at); err != nil {
+			cache = EXCLUDED.cache, published_at = EXCLUDED.published_at, public_url = EXCLUDED.public_url,
+			manifest_hash = EXCLUDED.manifest_hash, started_at = EXCLUDED.started_at`,
+		m.Name, m.Connection, m.Dialect, cache, at, m.PublicURL, by.Hash, by.Started); err != nil {
 		return err
 	}
 	// What is left in before is what this publish removed.
@@ -179,7 +193,7 @@ func (r *EndpointRepo) Unpublish(ctx context.Context, api, actor string) (int64,
 // endpointRows is every endpoint with its API's manifest beside it; an API
 // with no manifest row -- published before it was kept -- reads zeroed.
 const endpointRows = `SELECT e.api, e.name, e.path, e.tenant, e.config, e.reads, e.published_at,
-		COALESCE(m.connection, ''), COALESCE(m.dialect, ''), m.cache
+		COALESCE(m.connection, ''), COALESCE(m.dialect, ''), m.cache, COALESCE(m.public_url, '')
 	FROM api_endpoints e LEFT JOIN api_manifests m ON m.api = e.api`
 
 // List is every published endpoint, by API and path.
@@ -213,7 +227,7 @@ func (r *EndpointRepo) query(ctx context.Context, sql string, args ...any) ([]Pu
 		var e PublishedEndpoint
 		var config, cache []byte
 		if err := rows.Scan(&e.API, &e.Name, &e.Path, &e.Tenant, &config, &e.Reads, &e.PublishedAt,
-			&e.Manifest.Connection, &e.Manifest.Dialect, &cache); err != nil {
+			&e.Manifest.Connection, &e.Manifest.Dialect, &cache, &e.Manifest.PublicURL); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(config, &e.Endpoint); err != nil {

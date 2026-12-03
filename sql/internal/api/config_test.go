@@ -98,6 +98,7 @@ func TestWhatCannotBeHonoredIsRefusedByName(t *testing.T) {
 		"a string with no max":           {strings.Replace(good, ", max_len: 64", "", 1), "max_len"},
 		"an undeclared name":             {strings.Replace(good, "sql: select 1 as k", "sql: select {{ region }}", 1), "region"},
 		"a template that does not parse": {strings.Replace(good, "sql: select 1 as k", "sql: \"select {{ x | safe }}\"", 1), "x | safe"},
+		"a public_url with credentials":  {"public_url: https://u:p@api.example.com\n" + good, "public_url"},
 		"no endpoints":                   {"name: x\nconnection: warehouse\nlisten: {addr: ':1'}\n", "no `endpoints`"},
 	}
 	for name, c := range cases {

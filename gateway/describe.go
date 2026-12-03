@@ -23,6 +23,7 @@ type Manifest struct {
 	Kind        string           `json:"kind"`
 	Version     int              `json:"version"`
 	Gateway     string           `json:"gateway"`
+	PublicURL   string           `json:"public_url,omitempty"`
 	GeneratedAt string           `json:"generated_at"`
 	Streams     []ManifestStream `json:"streams"`
 }
@@ -77,7 +78,7 @@ func Describe(cfg *Config, sinks *Sinks, name string, now time.Time) (*Manifest,
 	if sinks == nil {
 		sinks = NewSinks()
 	}
-	m := &Manifest{Kind: "gateway-manifest", Version: 2, Gateway: name,
+	m := &Manifest{Kind: "gateway-manifest", Version: 2, Gateway: name, PublicURL: cfg.PublicURL,
 		GeneratedAt: now.UTC().Format(time.RFC3339)}
 
 	for i, st := range cfg.Streams {

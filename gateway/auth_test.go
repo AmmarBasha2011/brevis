@@ -14,6 +14,7 @@ import (
 
 const authed = `
 name: g
+public_url: https://ingest.example.com
 listen:
   auth: {type: bearer, keys_from: GW_KEYS}
 streams:

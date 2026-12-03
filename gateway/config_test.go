@@ -40,6 +40,13 @@ func TestTheConfigRefusesWhatWouldFailSilently(t *testing.T) {
 			says: "only \"memory\" is implemented",
 		},
 		{
+			// The document hands it to every client: a password in it would
+			// be a password handed out.
+			name: "a public_url with credentials",
+			yaml: "public_url: https://user:pw@ingest.example.com\n" + valid,
+			says: "public_url",
+		},
+		{
 			// The formula is frozen over exactly four fields, so three of them
 			// is a DIFFERENT id, not a weaker one.
 			name: "an identity missing one of the four",

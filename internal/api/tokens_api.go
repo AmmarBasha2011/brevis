@@ -111,6 +111,7 @@ func (u *UI) registerTokensAPI(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/tokens/{id}/revoke", u.tokensRevoke)
 	mux.HandleFunc("GET /api/tokens/{id}/metrics", u.tokenMetrics)
 	mux.HandleFunc("POST /api/internal/tokens", u.tokensSync)
+	mux.HandleFunc("POST /api/internal/publish", u.servicePublish)
 }
 
 // tokensOperator is who is asking, or the refusal already written. An open

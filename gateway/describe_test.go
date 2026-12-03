@@ -70,6 +70,15 @@ func TestDescribeNamesTheGatewayByItsConfigUnlessToldOtherwise(t *testing.T) {
 	}
 }
 
+// The engine's single OpenAPI document reads the gateway's address from here.
+func TestDescribeCarriesThePublicURL(t *testing.T) {
+	cfg := &gateway.Config{Name: "g", PublicURL: "https://ingest.example.com"}
+	m, err := gateway.Describe(cfg, locators(), "", time.Now())
+	if err != nil || m.PublicURL != "https://ingest.example.com" {
+		t.Fatalf("public_url = %q, %v", m.PublicURL, err)
+	}
+}
+
 // A relative local path is relative to the gateway's working directory, which
 // describe -- running in CI -- cannot see. It is listed with no target and a
 // reason, never with an absolute path that belongs to the CI machine.

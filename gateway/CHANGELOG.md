@@ -16,6 +16,14 @@ the versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.35.0] — 2026-12-03
+
+### Added: `GET /openapi.json`
+
+- The gateway serves its streams as an OpenAPI 3.1 document, built from the config it runs: one `POST` per stream, with the body that stream's `format` reads, and the identity fields (`source_key`, `record_ts`) as required properties when the stream has no hook. It sits behind the same bearer guard as the streams, so it lists nothing to a caller without a key.
+- With `listen.auth.tokens_from`, the gateway publishes its own manifest to the engine when it starts (`POST /api/internal/publish`, under the sync credential), retried every 30 seconds until it is taken: the publish Job is no longer needed. An engine without the route (before 0.48.0) answers 404, said once in the log. It publishes again whenever the token sync answers `publish: true`, and sends the manifest's hash and its start time as headers so the engine keeps the newest replica's manifest; a 409 (a newer replica published) stops it. A manifest that cannot be built is logged and never stops the start.
+- `public_url` (optional): where callers reach this gateway. It is the document's `servers`, and `gateway describe` publishes it so the engine's single document (`GET /api/openapi.json`, engine 0.48.0) points each stream at it. Refused unless it is an absolute http(s) URL with no credentials, query or fragment.
+
 ## [0.34.0] — 2026-12-02
 
 ### Added: tokens managed in the console

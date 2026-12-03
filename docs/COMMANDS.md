@@ -931,7 +931,8 @@ flagged as stale.
 
 | variable | |
 |---|---|
-| `BREVIS_INTERNAL_TOKEN` | 32+ characters, no surrounding whitespace (`openssl rand -base64 48`). Switches on `POST /api/internal/tokens`; unset, that endpoint is a 404. Each service presents its own credential derived from it ([`brevis internal-token`](#brevis-internal-token)). Helm: `internalTokenSecret` (a Secret with key `token`) |
+| `BREVIS_INTERNAL_TOKEN` | 32+ characters, no surrounding whitespace (`openssl rand -base64 48`). Switches on `POST /api/internal/tokens`; unset, that endpoint is a 404. Each service presents its own credential derived from it ([`brevis internal-token`](#brevis-internal-token)). Helm: `internalTokenSecret` (a Secret with key `token`). Also switches on `POST /api/internal/publish`, where those services publish themselves |
+| `BREVIS_UNPUBLISH_AFTER` | How long a published gateway or SQL API may show no sign of life (no token sync, no metrics scrape) before the engine unpublishes it: a duration of at least `1h`, or `off`. Default `24h`. Counted only over the engine's own unbroken watch; nothing is removed while no service shows a sign of life, nor while more than half look gone at once. A service removed this way publishes again on its next sync. A service with no `tokens_from` (published by the CLI) is never removed |
 
 The services point at the engine with `listen.auth.tokens_from` and
 `token_from`; see [`ENDPOINTS.md`](ENDPOINTS.md) and [`GATEWAY.md`](GATEWAY.md).

@@ -21,9 +21,10 @@ client ──Bearer──► brevis-sql-api ──READ ONLY, bound args──►
 ```
 
 It is the third leg of the cycle the gateway (ingest) and brevis-sql
-(transform) begin, and it shares nothing with the engine at runtime: no
-database, no call, no route. It appears in the console the way a gateway
-does — published, as a deliberate act ([below](#in-the-console)).
+(transform) begin, and it shares no database with the engine. With
+`listen.auth.tokens_from` it publishes itself when it starts, the way a
+gateway does; without it, publishing is a separate act
+([below](#in-the-console)).
 
 ## It is a binary of its own
 
@@ -204,6 +205,11 @@ environment key.
   tenant `local`.
 - Every path but `/health` answers `401` without a valid key, unknown ones
   included, so status codes do not map the API.
+- `GET /openapi.json` (with a key) is the file's endpoints as an OpenAPI 3.1
+  document, generated from the running config: point a client generator or
+  a docs viewer at it. `public_url` fills its `servers`, and `describe`
+  publishes it for the engine's `GET /api/openapi.json`, which merges every
+  published API, gateway and the engine's own routes into one document.
 - A browser never holds a key. A customer's frontend calls the customer's
   backend, which calls this.
 
@@ -400,6 +406,15 @@ so a hook that puts a value in its error puts it in the log. A panic is
 logged by its type and where it happened, never by the value it carried.
 
 ## In the console
+
+With `listen.auth.tokens_from` the API does this itself when it starts
+(`POST /api/internal/publish`, under the same service credential as the token
+sync, retried every 30 seconds until the engine takes it), and the engine
+unpublishes it after `BREVIS_UNPUBLISH_AFTER` (24 hours by default) with no
+sign of life, under the same rules as a gateway: the newest replica's manifest
+wins, either side can be upgraded first, and three guards keep an outage from
+reading as a decommission ([GATEWAY.md](GATEWAY.md#in-the-console)).
+Otherwise:
 
 ```bash
 brevis-sql-api describe --config api.yaml --out manifest.json   # opens nothing

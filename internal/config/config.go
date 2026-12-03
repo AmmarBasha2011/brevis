@@ -113,6 +113,12 @@ type Config struct {
 	// endpoint off (404): nothing but a deliberate setting opens it.
 	InternalToken string
 
+	// UnpublishAfter is how long a published gateway or SQL API may go
+	// without a token sync before the engine unpublishes it
+	// (BREVIS_UNPUBLISH_AFTER: a duration, at least 1h, or `off`). 24h by
+	// default; zero is off.
+	UnpublishAfter time.Duration
+
 	// HostHandover lets a shutdown leave a `host:` step running on its agent,
 	// for the next scheduler to follow (#125). On unless BREVIS_HOST_HANDOVER
 	// says `off`, which restores #122's cancel.
@@ -243,6 +249,7 @@ func Load() (Config, error) {
 		HostToken:       os.Getenv("BREVIS_HOST_TOKEN"),
 		InternalToken:   os.Getenv("BREVIS_INTERNAL_TOKEN"),
 		ShutdownTimeout: 15 * time.Second,
+		UnpublishAfter:  24 * time.Hour,
 		// Off by default: it is sent as a startup parameter, which a PgBouncer
 		// in transaction mode refuses, and an upgrade must not stop a console
 		// from coming up over a setting nobody chose. 30 s is recommended.
@@ -258,6 +265,15 @@ func Load() (Config, error) {
 	}
 
 	var err error
+	if v := os.Getenv("BREVIS_UNPUBLISH_AFTER"); v == "off" {
+		c.UnpublishAfter = 0
+	} else if v != "" {
+		// At least an hour: a pod rescheduled or a slow rollout must never read
+		// as a service turned off.
+		if c.UnpublishAfter, err = time.ParseDuration(v); err != nil || c.UnpublishAfter < time.Hour {
+			return Config{}, fmt.Errorf("BREVIS_UNPUBLISH_AFTER: %q is not `off` or a duration of at least 1h", v)
+		}
+	}
 	if v := os.Getenv("BREVIS_METRICS_SCRAPE_INTERVAL"); v != "" {
 		if c.MetricsScrapeInterval, err = time.ParseDuration(v); err != nil || c.MetricsScrapeInterval < time.Second || c.MetricsScrapeInterval > time.Minute {
 			return Config{}, fmt.Errorf("BREVIS_METRICS_SCRAPE_INTERVAL: %q is not a duration between 1s and 1m", v)

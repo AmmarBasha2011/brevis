@@ -82,6 +82,7 @@ func New(cfg *Config) (*Server, error) {
 			// Until the first sync only the environment's keys (none, if
 			// there are none) are accepted: never open.
 			src = newTokenSource(a.TokensFrom, bearer, tokensKind, cfg.Name, host, keys, TokensEvery, time.Now)
+			src.manifest = cfg.Manifest
 			src.log = os.Stderr
 			keys = src.Ring()
 		}
@@ -121,8 +122,15 @@ func New(cfg *Config) (*Server, error) {
 		_, _ = w.Write([]byte("ok\n"))
 	})
 	endpoints := http.NewServeMux()
+	owned := false
 	for _, e := range cfg.Endpoints {
 		endpoints.Handle(e.Path, s.endpoint(e))
+		owned = owned || e.Path == "/openapi.json"
+	}
+	// Behind the guard, like the endpoints it lists; a file that declares the
+	// path itself keeps it.
+	if !owned {
+		endpoints.HandleFunc("GET /openapi.json", serveOpenAPI(cfg))
 	}
 	s.keys.Store(keys)
 	if src != nil {

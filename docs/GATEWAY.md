@@ -54,9 +54,44 @@ existing.
 
 ## In the console
 
-A gateway shares nothing with the engine at runtime, so it appears in the
-console's [`/data`](CATALOG.md) the way a workflow does: its configuration is
-**published**, as a deliberate act.
+**With `listen.auth.tokens_from`, a gateway publishes itself.** When it
+starts, it sends the engine the manifest `gateway describe` prints
+(`POST /api/internal/publish`, with the same service credential as the token
+sync), and retries every 30 seconds until the engine takes it. A deploy is a
+publish, and nobody has to remember one. The credential publishes only its
+own gateway's name.
+
+**A changed configuration is noticed, and the newest replica wins.** Every
+token sync carries the hash of the manifest the replica runs and when the
+replica started, as headers. The engine asks for the manifest again when the
+console holds another one published by a replica started no later than the
+asking one, and refuses (409) a publish from a replica started earlier than the
+published one: during a rollout an old pod that restarts never puts the old
+configuration back, and two replicas never take turns. A `brevis gateway
+publish` counts as a replica started when it ran.
+
+**Either can be upgraded first.** What is new travels in headers, which an
+older engine ignores (it refuses unknown fields in the sync's body). An engine
+without the publish route answers 404; the gateway stops trying, and the engine
+asks for the manifest on the first sync after it is upgraded. An older gateway
+ignores the engine's request and keeps the Job.
+
+**And it leaves by itself.** The engine unpublishes a gateway with no sign of
+life for `BREVIS_UNPUBLISH_AFTER` (24 hours by default). A sign of life is a
+token sync from any replica or a metrics scrape of any of them. Never on a
+replica's own word: a pod that stops cannot know it is the last, and a rollout
+would empty the console. Three guards keep an outage from reading as a
+decommission: silence is counted only over the engine's own unbroken watch
+(kept in the database, so an engine deploy does not restart it and an outage
+longer than 15 minutes does); nothing is removed while no service shows a sign
+of life; and nothing while more than half of the services look gone at once.
+One engine process sweeps at a time. A gateway removed by mistake is asked to
+publish on its next sync, and comes back with no restart. None of this is on the
+path of an event: a gateway that cannot describe itself or reach the engine
+still starts and lands events.
+
+Without `tokens_from` the gateway shares nothing with the engine at runtime,
+and its configuration is **published** as a separate act:
 
 ```bash
 # in the gateway's deploy pipeline, where the environment is production's
@@ -249,6 +284,13 @@ that needed a token would report the gateway down whenever the token was wrong,
 which is a different outage from the one it exists to see. Everything else
 answers `401`, including paths that are not streams — otherwise an
 unauthenticated caller learns which paths exist by reading the status codes.
+
+`GET /openapi.json` is the gateway's streams as an OpenAPI 3.1 document,
+generated from the running config, and it is behind the same guard for the same
+reason: send the key to read it. Set `public_url` (where callers reach the
+gateway) to fill its `servers`; `gateway describe` publishes it, and the
+engine's `GET /api/openapi.json` merges every published gateway, SQL API and
+the engine's own routes into one document.
 
 ## When the sink refuses
 

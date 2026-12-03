@@ -17,6 +17,7 @@ type Manifest struct {
 	Kind        string           `json:"kind"`
 	Version     int              `json:"version"`
 	Gateway     string           `json:"gateway"`
+	PublicURL   string           `json:"public_url,omitempty"`
 	GeneratedAt string           `json:"generated_at"`
 	Streams     []ManifestStream `json:"streams"`
 }
@@ -108,6 +109,9 @@ func ParseManifest(data []byte) (Manifest, error) {
 		return Manifest{}, fmt.Errorf("the manifest names no gateway")
 	}
 	if err := nameIsClean("the gateway's name", m.Gateway); err != nil {
+		return Manifest{}, err
+	}
+	if err := checkPublicURL(m.PublicURL); err != nil {
 		return Manifest{}, err
 	}
 	for i, st := range m.Streams {

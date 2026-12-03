@@ -57,6 +57,16 @@ type tokenSource struct {
 	ok     bool // the last attempt worked
 	failed bool // a failure has been logged and no success since
 	lastOK time.Time
+
+	// manifest is what publishSelf sends: at start, and again whenever the
+	// engine's sync answers that this service is not published (removed
+	// while it was silent). nil publishes nothing.
+	manifest      []byte
+	publishDone   bool
+	publishFailed bool
+	// started is when this process started: the engine keeps the manifest
+	// of the replica started last, so replicas never take turns.
+	started time.Time
 }
 
 func newTokenSource(base, bearer, kind, owner, instance string, env *keyring, every time.Duration, now func() time.Time) *tokenSource {
@@ -66,6 +76,7 @@ func newTokenSource(base, bearer, kind, owner, instance string, env *keyring, ev
 	return &tokenSource{
 		url: strings.TrimRight(base, "/") + tokensPath, bearer: bearer, kind: kind, owner: owner,
 		instance: instance, env: env, every: every, now: now, ring: env, used: map[string]bool{},
+		started: now(),
 		client: &http.Client{Timeout: tokensTimeout,
 			// NO REDIRECT IS FOLLOWED, the endpoint call's reason: Go re-sends
 			// Authorization to a redirect on the same host, handing the
@@ -101,6 +112,7 @@ func (s *tokenSource) Run(ctx context.Context) {
 	defer t.Stop()
 	for {
 		_ = s.sync(ctx)
+		s.publishSelf(ctx)
 		select {
 		case <-ctx.Done():
 			return
@@ -111,6 +123,8 @@ func (s *tokenSource) Run(ctx context.Context) {
 
 type tokensReply struct {
 	Version string `json:"version"`
+	// Publish is the engine asking for this service's manifest again.
+	Publish bool `json:"publish"`
 	Tokens  []struct {
 		ID     string `json:"id"`
 		Hash   string `json:"hash"`
@@ -168,6 +182,15 @@ func (s *tokenSource) exchange(ctx context.Context) error {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+s.bearer)
+	s.mu.Lock()
+	if s.manifest != nil {
+		// Headers, not body fields: an older engine refuses an unknown
+		// field in this body and ignores an unknown header.
+		sum := sha256.Sum256(s.manifest)
+		req.Header.Set(headerManifestHash, hex.EncodeToString(sum[:]))
+		req.Header.Set(headerStarted, s.started.UTC().Format(time.RFC3339Nano))
+	}
+	s.mu.Unlock()
 	resp, err := s.client.Do(req)
 	if err != nil {
 		// A *url.Error carries the URL, userinfo included: say the cause only.
@@ -189,6 +212,9 @@ func (s *tokenSource) exchange(ctx context.Context) error {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if reply.Publish {
+		s.publishDone = false
+	}
 	// Only the ids sent are cleared: others may have been used meanwhile.
 	for _, id := range used {
 		delete(s.used, id)

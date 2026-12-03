@@ -127,6 +127,13 @@ func run(args []string, hooks *Hooks, out, errOut io.Writer) int {
 		return 0
 	}
 	overrideListen(cfg, *addr, *metricsAddr)
+	// What `describe` prints, published by the running API itself when it
+	// syncs tokens with the engine: no publish Job to remember.
+	// NEVER A REASON NOT TO START: an API that cannot describe itself still
+	// answers, and says so.
+	if cfg.Manifest, err = api.Describe(*config, cfg, reg); err != nil {
+		_, _ = fmt.Fprintf(errOut, "brevis-sql-api: the manifest could not be built, so it is not published: %v\n", err)
+	}
 	if err := serve(cfg, out); err != nil {
 		_, _ = fmt.Fprintln(errOut, err)
 		return 1

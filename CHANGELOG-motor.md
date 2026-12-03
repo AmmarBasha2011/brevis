@@ -18,6 +18,18 @@ The engine's tag is `vX.Y.Z`, with no prefix; the SDK's carries `sdk/`.
 
 ## [Unreleased]
 
+## [0.48.0] — 2026-12-03
+
+### Added: one OpenAPI document for everything Brevis serves
+
+- **`GET /api/openapi.json`** (behind the console login) is an OpenAPI 3.1 document of the engine's own API and of every published gateway stream and SQL API endpoint, read from the database per request: a `brevis gateway publish` or `brevis endpoints publish` shows up at once, with no restart. Each stream and endpoint carries its own service's address (`servers`, from the new `public_url`) and the `token` scheme; the engine proxies none of them. A path two services share is listed once, and the others are named in `x-brevis-conflicts`.
+- **Gateways and SQL APIs publish themselves.** `POST /api/internal/publish` takes the manifest a service's `describe` prints, under that service's sync credential (it publishes only its own name), so a deploy is a publish with no Job to remember. Needs `BREVIS_INTERNAL_TOKEN`; without it the route answers 404. `brevis gateway publish` and `brevis endpoints publish` still work.
+- **The newest replica's manifest wins.** The token sync reads the `X-Brevis-Manifest-Hash` and `X-Brevis-Started` headers and answers `publish: true` when the console has no manifest for the service, or another one published by a replica started no later; a publish from a replica started earlier than the published one is refused with 409 `manifest_stale`. Headers and not body fields, so a service can be upgraded before or after the engine.
+- **And they leave by themselves.** A published gateway or SQL API with no sign of life (token sync or metrics scrape) for `BREVIS_UNPUBLISH_AFTER` (default `24h`, at least `1h`, or `off`) is unpublished, as `engine:silent` in the feed. Silence counts only over the engine's unbroken watch (`engine_watch`: a deploy does not restart it, an outage of more than 15 minutes does); nothing is removed while no service shows a sign of life, nor while more than half look gone at once, and never a service with no `tokens_from`. One engine process sweeps (an advisory lock). A service removed by mistake is asked to publish on its next sync.
+- `GET /api/openapi.json` degrades instead of failing: a part that cannot be read is left out and named in `x-brevis-partial`.
+- The engine's part is `internal/api/openapi.yaml`, written by hand; a test fails when a registered route is missing from it or a listed one no longer exists.
+- Migration `00037` adds `gateway_manifests` (each gateway's `public_url`, manifest hash and publishing replica's start time), the same columns on `api_manifests`, and `engine_watch`. New tables and defaulted columns: a rolling update is safe.
+
 ### Added: a credential per service for the token sync
 
 - **`brevis internal-token --kind gateway|endpoints --owner <name>`** prints a service's own credential for `POST /api/internal/tokens`: `HMAC-SHA256(BREVIS_INTERNAL_TOKEN, kind|owner)` in hex. Put it in the service's Secret and its variable in `token_from`. The engine checks it against the body's `kind` and `owner`, so it opens that service's list and no other: a leaked credential can neither read another service's token hashes nor confirm a revocation for it. Nothing new is stored.

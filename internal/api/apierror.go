@@ -53,6 +53,8 @@ const (
 	codeTokenNotFound   apiCode = "token_not_found"
 	codeTokenRevoked    apiCode = "token_revoked" // rotating a token that was revoked
 	codeTokenInvalid    apiCode = "token_invalid" // a name, kind, owner, tenant or grace the request may not have
+	// Service-facing only (POST /api/internal/publish); the console never sees it.
+	codeManifestStale apiCode = "manifest_stale" // a replica started later already published
 
 	// Try it on an endpoint (POST .../call): why a call brought nothing back. A failure of none of
 	// these kinds is codeRunFailed with the error's own text as `detail`.

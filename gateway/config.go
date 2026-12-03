@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
@@ -12,11 +13,16 @@ import (
 
 // Config is the whole gateway, and the file is the contract.
 type Config struct {
-	Name     string   `yaml:"name"`
-	Listen   Listen   `yaml:"listen"`
-	Metrics  Metering `yaml:"metrics"`
-	Shutdown Shutdown `yaml:"shutdown"`
-	Streams  []Stream `yaml:"streams"`
+	Name string `yaml:"name"`
+
+	// PublicURL is where callers reach this gateway, for the OpenAPI
+	// document's `servers`. Optional: without it the streams are described
+	// with no host.
+	PublicURL string   `yaml:"public_url"`
+	Listen    Listen   `yaml:"listen"`
+	Metrics   Metering `yaml:"metrics"`
+	Shutdown  Shutdown `yaml:"shutdown"`
+	Streams   []Stream `yaml:"streams"`
 
 	// doc is the file as YAML read it, comments included: what describe needs
 	// to tell a setting somebody wrote from a default, and to keep the comment
@@ -796,6 +802,9 @@ func (c *Config) check() error {
 	if strings.TrimSpace(c.Name) == "" {
 		return fmt.Errorf("the gateway has no `name`")
 	}
+	if err := checkPublicURL(c.PublicURL); err != nil {
+		return err
+	}
 	if c.Listen.Addr == "" {
 		c.Listen.Addr = defaultAddr
 	}
@@ -1253,5 +1262,19 @@ func (c *Config) checkListenTimeouts() error {
 	// order works, and a connection meets whichever bound it meets first.
 	//
 	// Found by running the binary rather than by reading it back.
+	return nil
+}
+
+// checkPublicURL refuses a `public_url` a client could not call: absolute
+// http(s), and no credentials or query, since the document hands it out.
+func checkPublicURL(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("`public_url` is %q; it must be an absolute http(s) URL with no credentials, query or fragment", raw)
+	}
 	return nil
 }
