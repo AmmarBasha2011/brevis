@@ -148,6 +148,9 @@ type UI struct {
 	tokens  TokensStore
 	// internalToken is the bearer of /api/internal/tokens; empty keeps it off.
 	internalToken string
+	// sharedSync is the services already warned for syncing with the
+	// shared bearer.
+	sharedSync sync.Map
 
 	// endpoints is what brevis-sql-api files were published with. Nil turns
 	// the pages off.

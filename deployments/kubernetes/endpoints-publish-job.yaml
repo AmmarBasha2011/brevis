@@ -93,7 +93,8 @@ spec:
 # CONSOLE TOKENS (docs/ENDPOINTS.md, "Keys from the console"). The API's own
 # Deployment is not in this repository; this is what it adds so the keys made
 # on the Tokens page reach it. The engine must have BREVIS_INTERNAL_TOKEN set
-# (Helm: internalTokenSecret), and the API holds the same value.
+# (Helm: internalTokenSecret); the API holds its own credential, from
+# `brevis internal-token --kind endpoints --owner <its name:>`.
 #
 #   In api.yaml (the brevis-sql-api-config ConfigMap above):
 #
@@ -103,10 +104,10 @@ spec:
 #       auth:
 #         type: bearer
 #         tokens_from: http://brevis-api.data.svc:8080   # the engine, in-cluster, not behind the console login
-#         token_from: BREVIS_INTERNAL_TOKEN              # the VARIABLE holding the service bearer
+#         token_from: BREVIS_SYNC_TOKEN                  # the VARIABLE holding the service's credential
 #         # keys_from: BREVIS_API_KEYS                   # environment keys still work beside them
 #
 #   In the API container's env:
 #
-#     - name: BREVIS_INTERNAL_TOKEN
-#       valueFrom: {secretKeyRef: {name: brevis-internal-token, key: token}}
+#     - name: BREVIS_SYNC_TOKEN
+#       valueFrom: {secretKeyRef: {name: brevis-sync-token, key: token}}   # this service's credential, not the engine's token

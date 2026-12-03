@@ -93,7 +93,7 @@ func TestTheSyncReplyMatchesTheContractGoldens(t *testing.T) {
 
 			body, _ := json.Marshal(request)
 			r = httptest.NewRequest("POST", "/api/internal/tokens", strings.NewReader(string(body)))
-			r.Header.Set("Authorization", "Bearer "+internalToken)
+			r.Header.Set("Authorization", "Bearer "+api.SyncCredential(internalToken, c.kind, owner))
 			rec = httptest.NewRecorder()
 			mux.ServeHTTP(rec, r)
 			if rec.Code != http.StatusOK {

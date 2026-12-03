@@ -629,6 +629,30 @@ hash > hash.txt` writes only what matters.
 
 ---
 
+## `brevis internal-token`
+
+Prints the credential one gateway or `brevis-sql-api` presents to `POST
+/api/internal/tokens` to fetch its console tokens: `HMAC-SHA256(BREVIS_INTERNAL_TOKEN,
+kind|owner)` in hex.
+
+```bash
+$ BREVIS_INTERNAL_TOKEN=... brevis internal-token --kind gateway --owner zarv_ingestion
+141740cbb145...
+```
+
+| flag | |
+|---|---|
+| `--kind` | `gateway`, or `endpoints` for `brevis-sql-api` |
+| `--owner` | the service's `name:` (1 to 128 bytes) |
+
+`BREVIS_INTERNAL_TOKEN` is read from the environment, never an argument. The
+credential goes in the service's Secret and its variable in `token_from`. It
+opens that service's token list and no other, so a leaked one cannot read
+another service's token hashes or confirm a revocation for it. The engine stores
+nothing for it: changing `BREVIS_INTERNAL_TOKEN` changes every credential.
+
+---
+
 ## `brevis version`
 
 ```bash
@@ -907,8 +931,8 @@ flagged as stale.
 
 | variable | |
 |---|---|
-| `BREVIS_INTERNAL_TOKEN` | 32+ characters, no surrounding whitespace (`openssl rand -base64 48`). Switches on `POST /api/internal/tokens`, which the services present it to; unset, that endpoint is a 404. Helm: `internalTokenSecret` (a Secret with key `token`) |
+| `BREVIS_INTERNAL_TOKEN` | 32+ characters, no surrounding whitespace (`openssl rand -base64 48`). Switches on `POST /api/internal/tokens`; unset, that endpoint is a 404. Each service presents its own credential derived from it ([`brevis internal-token`](#brevis-internal-token)). Helm: `internalTokenSecret` (a Secret with key `token`) |
 
 The services point at the engine with `listen.auth.tokens_from` and
 `token_from`; see [`ENDPOINTS.md`](ENDPOINTS.md) and [`GATEWAY.md`](GATEWAY.md).
-`tokens_from` should be an https address (or an in-cluster one behind mTLS): the service bearer and the token hashes travel on it. `BREVIS_INTERNAL_TOKEN` is shared by every gateway and SQL API that fetches tokens, so whoever holds it can read every service's token hashes (not the secrets) and report syncs for any service: keep its Secret scoped to those pods.
+`tokens_from` should be an https address (or an in-cluster one behind mTLS): the service credential and the token hashes travel on it. A service's credential opens its own list and no other; `BREVIS_INTERNAL_TOKEN` itself is still accepted for one release, with a warning in the engine's log per service, and since it reads every service's token hashes it belongs in the engine's Secret only.

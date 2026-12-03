@@ -19,8 +19,8 @@ docker run -p 8080:8080 \
 
 | tag | carries | pull |
 |---|---|---|
-| `0.34.0` | six sinks, S3 and GCS, Redis and memcached | 20.1 MB |
-| `0.34.0-slim` | `postgres`, `auto_table`, local `files` | **5.2 MB** |
+| `0.34.0` | six sinks, S3 and GCS, Redis and memcached | 20.3 MB |
+| `0.34.0-slim` | `postgres`, `auto_table`, local `files` | **5.5 MB** |
 
 Sizes are the compressed amd64 image in MB, as `docker pull` counts them;
 arm64 is about 10% smaller.

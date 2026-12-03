@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -38,53 +39,82 @@ type syncToken struct {
 	Tenant string `json:"tenant"`
 }
 
-// internalBearer reports whether the request carries the service bearer. Both
-// sides are hashed first so the compare is constant-time whatever the length.
-func (u *UI) internalBearer(r *http.Request) bool {
-	got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok {
-		return false
-	}
-	a, b := sha256.Sum256([]byte(got)), sha256.Sum256([]byte(u.internalToken))
+// SyncCredential is the bearer one service presents to /api/internal/tokens:
+// HMAC-SHA256(BREVIS_INTERNAL_TOKEN, kind|owner) in hex. It opens that
+// service's list and no other, and the engine stores nothing to check it.
+func SyncCredential(internalToken, kind, owner string) string {
+	m := hmac.New(sha256.New, []byte(internalToken))
+	m.Write([]byte(kind + "|" + owner))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+// sameSecret compares in constant time whatever the lengths: both sides are
+// hashed first.
+func sameSecret(got, want string) bool {
+	a, b := sha256.Sum256([]byte(got)), sha256.Sum256([]byte(want))
 	return subtle.ConstantTimeCompare(a[:], b[:]) == 1
 }
 
 // tokensSync is what a gateway or a SQL API asks every few seconds: the hashes
 // of the tokens it should accept, what it holds, and which ones it saw used.
 // The Gate lets this path through without a session, so THIS handler is the
-// whole check: off while no BREVIS_INTERNAL_TOKEN is set, 401 without it.
+// whole check: off while no BREVIS_INTERNAL_TOKEN is set, 401 unless the
+// bearer is the service's own credential (SyncCredential of the body's kind and
+// owner) or, deprecated, BREVIS_INTERNAL_TOKEN itself.
 func (u *UI) tokensSync(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if u.tokens == nil || u.internalToken == "" {
 		fail(w, http.StatusNotFound, codeNotFound)
 		return
 	}
-	if !u.internalBearer(r) {
+	bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || bearer == "" {
 		fail(w, http.StatusUnauthorized, codeSignInRequired)
 		return
+	}
+	shared := sameSecret(bearer, u.internalToken)
+	// bad is the answer to a body it cannot serve: 400 to a caller already
+	// known, 401 to one whose credential the body was needed to check.
+	bad := func() {
+		if shared {
+			fail(w, http.StatusBadRequest, codeTokenInvalid)
+		} else {
+			fail(w, http.StatusUnauthorized, codeSignInRequired)
+		}
 	}
 	var req syncRequest
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxSyncBody))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
-		fail(w, http.StatusBadRequest, codeTokenInvalid)
+		bad()
 		return
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		fail(w, http.StatusBadRequest, codeTokenInvalid)
+		bad()
 		return
 	}
 	if (req.Kind != syncKindGate && req.Kind != syncKindAPI) ||
 		req.Owner == "" || len(req.Owner) > maxSyncName ||
 		req.Instance == "" || len(req.Instance) > maxSyncName ||
 		len(req.Have) > maxSyncHave || len(req.Used) > maxSyncUsed {
-		fail(w, http.StatusBadRequest, codeTokenInvalid)
+		bad()
 		return
 	}
 	for _, id := range req.Used {
 		if len(id) > maxSyncID {
-			fail(w, http.StatusBadRequest, codeTokenInvalid)
+			bad()
 			return
+		}
+	}
+	if !shared && !sameSecret(bearer, SyncCredential(u.internalToken, req.Kind, req.Owner)) {
+		fail(w, http.StatusUnauthorized, codeSignInRequired)
+		return
+	}
+	if shared {
+		// Once per service and process: the service asks every 30 seconds.
+		if _, seen := u.sharedSync.LoadOrStore(req.Kind+"/"+req.Owner, true); !seen {
+			u.log.Warn("a service syncs its API tokens with the shared BREVIS_INTERNAL_TOKEN, which is deprecated; give it its own credential (brevis internal-token)",
+				"kind", req.Kind, "owner", req.Owner)
 		}
 	}
 	ctx := r.Context()

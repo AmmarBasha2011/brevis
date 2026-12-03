@@ -70,6 +70,8 @@ test("a change on the server refetches without bringing a skeleton back", async 
     const page = await ctx.newPage();
     await page.goto(route);
     await expect(page.locator("main h1").first()).toBeVisible();
+    // /runs opens the newest run as soon as its list arrives: that pane's first load is not a refetch.
+    if (route === "/runs") await expect(page).toHaveURL(/\/runs\/[^/]+$/);
     await expect(page.locator("main .sk")).toHaveCount(0);
     const api = trackApi(page);
     api.take();

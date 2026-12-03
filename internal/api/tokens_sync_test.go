@@ -176,3 +176,39 @@ func TestAServerToServerSyncPassesTheCrossSiteGuardAndTheLoginGate(t *testing.T)
 		t.Errorf("a browser's cross-site post = %d, want 403", c)
 	}
 }
+
+// A SERVICE'S OWN CREDENTIAL OPENS ITS OWN LIST AND NO OTHER: the bearer is
+// HMAC(BREVIS_INTERNAL_TOKEN, kind|owner), so a gateway holding it cannot ask
+// as another service, nor report syncs for one.
+func TestASyncCredentialOpensOnlyItsOwnService(t *testing.T) {
+	f := &tokensFake{versions: map[string]string{"gateway/intake": "v1"}}
+	own := api.SyncCredential(internalToken, "gateway", "intake")
+	if rec := syncCall(t, syncUI(f, internalToken), own, "", syncBody); rec.Code != http.StatusOK || len(f.synced) != 1 {
+		t.Fatalf("own credential = %d %s", rec.Code, rec.Body.String())
+	}
+	for name, body := range map[string]string{
+		"another owner": strings.Replace(syncBody, `"intake"`, `"orders"`, 1),
+		"another kind":  strings.Replace(syncBody, `"gateway"`, `"endpoints"`, 1),
+		"malformed":     `nope`,
+	} {
+		if rec := syncCall(t, syncUI(f, internalToken), own, "", body); rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s = %d, want 401", name, rec.Code)
+		}
+	}
+	other := api.SyncCredential("another-internal-token-of-32-chars-or-more", "gateway", "intake")
+	if rec := syncCall(t, syncUI(f, internalToken), other, "", syncBody); rec.Code != http.StatusUnauthorized {
+		t.Errorf("a credential from another engine's token = %d, want 401", rec.Code)
+	}
+	if len(f.synced) != 1 {
+		t.Errorf("refused syncs were recorded: %d", len(f.synced))
+	}
+}
+
+// The shared BREVIS_INTERNAL_TOKEN still works for one release, so services
+// configured for 0.47.0 keep syncing while they move to their own credential.
+func TestTheSharedInternalTokenStillSyncs(t *testing.T) {
+	f := &tokensFake{versions: map[string]string{"gateway/intake": "v1"}}
+	if rec := syncCall(t, syncUI(f, internalToken), internalToken, "", syncBody); rec.Code != http.StatusOK {
+		t.Errorf("shared token = %d, want 200", rec.Code)
+	}
+}

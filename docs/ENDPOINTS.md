@@ -169,7 +169,7 @@ listen:
   auth:
     type: bearer
     tokens_from: http://brevis-api:8080   # the engine's in-cluster address
-    token_from: BREVIS_INTERNAL_TOKEN     # the variable holding the engine's service bearer
+    token_from: BREVIS_SYNC_TOKEN         # the variable holding this API's credential (brevis internal-token)
     # keys_from: BREVIS_API_KEYS          # optional now; both sources are accepted
 ```
 
@@ -178,7 +178,7 @@ listen:
   ([`OBSERVABILITY.md`](OBSERVABILITY.md)). The engine needs
   `BREVIS_INTERNAL_TOKEN` set (32+ characters) to serve the list; without it
   the endpoint is a 404 and the sync fails.
-- `tokens_from` should be an https address (or an in-cluster one behind mTLS): the service bearer and the token hashes travel on it. `BREVIS_INTERNAL_TOKEN` is shared by every gateway and SQL API that fetches tokens, so whoever holds it can read every service's token hashes (not the secrets) and report syncs for any service: keep its Secret scoped to those pods.
+- `tokens_from` should be an https address (or an in-cluster one behind mTLS): the service credential and the token hashes travel on it. The credential is this service's own, `HMAC(BREVIS_INTERNAL_TOKEN, kind|owner)`, printed by `brevis internal-token --kind endpoints --owner metrics-api` where `BREVIS_INTERNAL_TOKEN` is set: it opens this service's list and no other. `BREVIS_INTERNAL_TOKEN` itself is still accepted as `token_from` for one release (the engine logs a warning per service); it reads every service's token hashes, so keep it in the engine's Secret only.
 - The list is refreshed every 30 seconds, so a revoked key stops working within
   that. When the engine is unreachable the **last list is kept**, however long
   it takes: revoking needs the engine, so an outage hides no revocation. A

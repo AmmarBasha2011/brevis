@@ -65,7 +65,7 @@ func root() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	c.AddCommand(cmdServe(), cmdMigrate(), cmdValidate(), cmdBrand(), cmdHash(), cmdRun(), cmdPublish(), cmdGateway(), cmdEndpoints(),
+	c.AddCommand(cmdServe(), cmdMigrate(), cmdValidate(), cmdBrand(), cmdHash(), cmdInternalToken(), cmdRun(), cmdPublish(), cmdGateway(), cmdEndpoints(),
 		cmdScheduler(), cmdAlert(), cmdReport(), cmdBackfill(), cmdCancel(), cmdPrune(), cmdVersion())
 	return c
 }
@@ -287,6 +287,35 @@ func stepsOf(parsed []wfdom.Workflow, slug string) int {
 		}
 	}
 	return 0
+}
+
+// cmdInternalToken prints the credential one gateway or SQL API presents to
+// POST /api/internal/tokens. BREVIS_INTERNAL_TOKEN comes from the environment,
+// never an argument (`ps` and the shell's history would keep it).
+func cmdInternalToken() *cobra.Command {
+	var kind, owner string
+	c := &cobra.Command{
+		Use:   "internal-token",
+		Short: "Print a service's credential for the token sync (reads BREVIS_INTERNAL_TOKEN)",
+		Args:  cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			secret := os.Getenv("BREVIS_INTERNAL_TOKEN")
+			if len(secret) < 32 || secret != strings.TrimSpace(secret) {
+				return fmt.Errorf("BREVIS_INTERNAL_TOKEN must be set to the engine's value (32+ characters, no surrounding whitespace)")
+			}
+			if kind != "gateway" && kind != "endpoints" {
+				return fmt.Errorf("--kind is gateway or endpoints (brevis-sql-api), not %q", kind)
+			}
+			if owner == "" || len(owner) > 128 {
+				return fmt.Errorf("--owner is the service's name: (1 to 128 bytes)")
+			}
+			fmt.Println(api.SyncCredential(secret, kind, owner))
+			return nil
+		},
+	}
+	c.Flags().StringVar(&kind, "kind", "", "gateway, or endpoints for brevis-sql-api")
+	c.Flags().StringVar(&owner, "owner", "", "the service's name: in its configuration")
+	return c
 }
 
 // cmdHash generates the password hash that goes into the configuration.
