@@ -12,6 +12,8 @@ export const TOPIC_TOKENS = "metrics:tokens";
 export const useStreamsMetrics = () => useData<StreamsMetrics>(["metrics", "streams", 30], "/api/ingest/metrics/streams?minutes=30", { topic: TOPIC_STREAMS });
 export const useEndpointsMetrics = () => useData<EndpointsMetrics>(["metrics", "endpoints", 30], "/api/endpoints/metrics?minutes=30", { topic: TOPIC_ENDPOINTS });
 
+export const useTokenMetrics = (id: string) =>
+  useData<TokensMetrics>(["metrics", "token", id], `/api/tokens/${encodeURIComponent(id)}/metrics?minutes=60`, { topic: TOPIC_TOKENS, keep: false });
 export const useTokensMetrics = (enabled: boolean) => useData<TokensMetrics>(["metrics", "tokens", 30], "/api/metrics/tokens?minutes=30", { topic: TOPIC_TOKENS, enabled });
 
 const enc = (path: string) => path.split("/").map(encodeURIComponent).join("/");

@@ -23,6 +23,10 @@ The engine's tag is `vX.Y.Z`, with no prefix; the SDK's carries `sdk/`.
 - **`brevis internal-token --kind gateway|endpoints --owner <name>`** prints a service's own credential for `POST /api/internal/tokens`: `HMAC-SHA256(BREVIS_INTERNAL_TOKEN, kind|owner)` in hex. Put it in the service's Secret and its variable in `token_from`. The engine checks it against the body's `kind` and `owner`, so it opens that service's list and no other: a leaked credential can neither read another service's token hashes nor confirm a revocation for it. Nothing new is stored.
 - **The shared `BREVIS_INTERNAL_TOKEN` still works as a bearer**, deprecated: the engine logs a warning once per service that uses it. It stops being accepted with the environment-key deprecation ([`TODO.md`](TODO.md)). No change is needed in the gateway or `brevis-sql-api`.
 
+### Added: a page per API token
+
+- **The Tokens page links each token to its own page** (`/tokens/<id>`): its service, tenant and prefix, and the last 60 minutes of its requests by outcome (ok, refused: 401, 403 or 429, error: the rest), with the latency's median and 95th percentile, from the `brevis_token_*` series the services already export. Served by `GET /api/tokens/{id}/metrics?minutes=` (behind the console login, like the rest of the Tokens API).
+
 ## [0.47.0] — 2026-12-02
 
 ### Added: API tokens managed in the console

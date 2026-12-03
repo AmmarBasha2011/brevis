@@ -100,7 +100,7 @@ export type Fig = { label: string; value: ReactNode; hot?: boolean };
  * box and a latency box of fixed heights, and the footnote. The honest states (not configured, waiting, down, not
  * reported) are drawn INSIDE the chart box, so nothing below the card moves when the answer arrives.
  */
-export function Panel({ family, title, snap, failed, entity, figs, chart, latency, quiet }: {
+export function Panel({ family, title, snap, failed, entity, figs, chart, latency, quiet, absent }: {
   family: Family;
   title: string;
   snap: Snapshot<unknown> | undefined;
@@ -110,6 +110,8 @@ export function Panel({ family, title, snap, failed, entity, figs, chart, latenc
   chart: ReactNode;
   latency: ReactNode;
   quiet: boolean;
+  /** Why the source has no such entity, when the family's own sentence does not fit (a token is not a stream). */
+  absent?: string;
 }) {
   const { t } = useT();
   const ghost = !snap && !failed;
@@ -124,7 +126,7 @@ export function Panel({ family, title, snap, failed, entity, figs, chart, latenc
     main = box(
       <div className="mx-notice" role="status">
         <p className="mx-notice-title">{t("metrics.not_in_source")}</p>
-        <p>{t(`metrics.not_in_source.${family}`)}</p>
+        <p>{absent ?? t(`metrics.not_in_source.${family}`)}</p>
       </div>,
     );
   else main = box(chart);

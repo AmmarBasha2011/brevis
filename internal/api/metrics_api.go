@@ -3,9 +3,11 @@ package api
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"brevis.sh/brevis/internal/events"
+	"brevis.sh/brevis/internal/infrastructure/postgres"
 	"brevis.sh/brevis/internal/metrics"
 	"brevis.sh/brevis/web/pages"
 )
@@ -269,4 +271,38 @@ func (u *UI) apiTokensMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, v)
+}
+
+// tokenMetrics is one token's last minutes, found through its service: the
+// metrics file a token under the service that served it. A revoked token
+// still answers, its history is what it was.
+func (u *UI) tokenMetrics(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if _, ok := u.tokensOperator(w, r); !ok {
+		return
+	}
+	n, ok := metricsMinutes(r, 60)
+	if !ok {
+		dataFail(w, http.StatusBadRequest, codeInvalidRequest, "max", metrics.Retention)
+		return
+	}
+	toks, err := u.tokens.List(r.Context())
+	if err != nil {
+		u.log.Error("listing the API tokens", "error", err)
+		fail(w, http.StatusInternalServerError, codeUnavailable)
+		return
+	}
+	id := r.PathValue("id")
+	i := slices.IndexFunc(toks, func(t postgres.APIToken) bool { return t.ID == id })
+	if i < 0 {
+		fail(w, http.StatusNotFound, codeNotFound)
+		return
+	}
+	snap, err := u.snapshot(r.Context(), metrics.Tokens, n, &[2]string{toks[i].Owner, id})
+	if err != nil {
+		u.log.Error("reading the live metrics", "error", err)
+		dataFail(w, http.StatusInternalServerError, codeUnavailable)
+		return
+	}
+	writeJSON(w, http.StatusOK, tokensMetricsView{Snapshot: snap, Entities: []tokenMetric{{Entity: snap.Entities[0], Token: id}}})
 }

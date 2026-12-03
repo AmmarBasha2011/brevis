@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"brevis.sh/brevis/internal/api"
+	"brevis.sh/brevis/internal/auth"
 	"brevis.sh/brevis/internal/domain/catalog"
 	"brevis.sh/brevis/internal/events"
 	"brevis.sh/brevis/internal/infrastructure/postgres"
@@ -252,5 +254,42 @@ func TestTheTokensMetricsEndpointAnswersPerToken(t *testing.T) {
 	st := &fpStore{fp: map[metrics.Kind]string{metrics.Tokens: "t1"}}
 	if fp, err := api.WithMetricsTopics(nil, st)(events.MetricsTokens).Fingerprint(context.Background()); err != nil || fp != "t1" {
 		t.Errorf("topic: %q %v", fp, err)
+	}
+}
+
+// ONE TOKEN'S DETAIL is its service's entity for that id, behind the console's
+// login like the rest of the Tokens page; an id nobody issued is a 404.
+func TestATokensDetailMetricsAreItsOwn(t *testing.T) {
+	srv := metricsServer(t, func(n int) string {
+		return "# TYPE brevis_token_requests_total counter\n" +
+			"brevis_token_requests_total{token=\"tok_a\",outcome=\"refused\"} " + strings.Repeat("1", n) + "\n" +
+			"brevis_token_requests_total{token=\"tok_b\",outcome=\"ok\"} " + strings.Repeat("1", n) + "\n"
+	})
+	f := &tokensFake{tokens: []postgres.APIToken{{ID: "tok_a", Name: "a", Kind: "gateway", Owner: "edge"}}}
+	ui := dataUI(catalogFake{}).WithTokens(f).WithMetrics(scraped(t, metrics.Gateway, "edge", srv.URL))
+	call := func(operator, target string) (int, map[string]any) {
+		mux := http.NewServeMux()
+		ui.Registrar(mux)
+		r := httptest.NewRequest("GET", target, nil)
+		r = r.WithContext(auth.IntoContext(r.Context(), operator))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, r)
+		var out map[string]any
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec.Code, out
+	}
+	code, body := call("ana", "/api/tokens/tok_a/metrics?minutes=5")
+	ents, _ := body["entities"].([]any)
+	if code != http.StatusOK || len(ents) != 1 {
+		t.Fatalf("%d %v", code, body)
+	}
+	if e := ents[0].(map[string]any); e["token"] != "tok_a" || e["owner"] != "edge" || e["present"] != true || e["ratePerMin"].(map[string]any)["refused"] == nil {
+		t.Errorf("%v", e)
+	}
+	if code, _ := call("ana", "/api/tokens/tok_b/metrics"); code != http.StatusNotFound {
+		t.Errorf("a token the console never issued = %d, want 404", code)
+	}
+	if code, _ := call("", "/api/tokens/tok_a/metrics"); code != http.StatusForbidden {
+		t.Errorf("no login = %d, want 403", code)
 	}
 }

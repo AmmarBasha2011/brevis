@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router";
 import { ErrorText } from "../api/errors";
 import { useData } from "../api/live";
 import { useSession } from "../api/session";
@@ -297,7 +298,7 @@ export default function TokensRoute() {
         >
           {(list?.tokens ?? []).map((tk) => (
             <tr key={tk.id} className="align-middle">
-              <Td edge="first"><span className="font-medium text-ink">{tk.name}</span></Td>
+              <Td edge="first"><Link to={`/tokens/${encodeURIComponent(tk.id)}`} className="font-medium text-ink hover:underline">{tk.name}</Link></Td>
               <Td cls="font-mono text-[12px] whitespace-nowrap">{`${tk.kind} · ${tk.owner}`}</Td>
               <Td cls="font-mono text-[12px] max-[960px]:hidden">{tk.tenant || <span className="text-faint">—</span>}</Td>
               <Td cls="font-mono text-[12px] whitespace-nowrap max-[1180px]:hidden">{tk.prefix}…</Td>
