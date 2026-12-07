@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	brevis.sh/brevis/sdk v0.10.0
-	cloud.google.com/go/pubsub/v2 v2.6.0
+	cloud.google.com/go/pubsub/v2 v2.9.0
 	github.com/jackc/pgx/v5 v5.13.0
 )
 
