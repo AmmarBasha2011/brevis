@@ -1,7 +1,8 @@
 // Package mcp is the engine's Model Context Protocol endpoint, without the
-// engine: the protocol, the tools' registry and the file that turns groups of
-// them on. It imports nothing of the API or the database, so what an agent may
-// ask is decided here and tested alone.
+// engine: the protocol (one POST, JSON-RPC 2.0, no session and no stream), the
+// tokens, the tools' registry and the file that turns groups of them on. It
+// imports nothing of the API, so what an agent may ask is decided here and
+// tested alone; internal/api hands it the tools and dispatches their calls.
 package mcp
 
 import (
