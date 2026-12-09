@@ -61,6 +61,10 @@ here: `sql: true` without `BREVIS_SQL_SERVE_URL`, `endpoints: true` without
 
 Without `BREVIS_MCP_FILE` there is no MCP: `/mcp` answers 404.
 
+**To try it on your machine**, the local stack already has it on:
+`make up-data`, then `make mcp-demo` mints a token and walks the protocol
+([`examples/mcp`](../examples/mcp/)).
+
 ## Mint a token
 
 In the console, **Tokens → New token → MCP**: a name and at least one scope.

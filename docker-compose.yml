@@ -125,12 +125,20 @@ services:
       # The live volume of Streams and Endpoints is found by pod annotation
       # in Kubernetes, so this compose demo has none: those screens say no
       # source announced itself. docs/OBSERVABILITY.md.
+      #
+      # /mcp, switched on by the example's file (mounted below): the engine
+      # as tools for an agent. It answers only to an mcp token, and minting
+      # one needs the console's login, so on the open console of a plain
+      # `make up` the route exists and nobody can use it. `make mcp-demo`
+      # walks it; docs/MCP.md.
+      BREVIS_MCP_FILE: /etc/brevis/mcp.yml
     ports: ["${BREVIS_API_PORT:-8080}:8080"]
+    volumes:
+      - ./examples/mcp/mcp.yml:/etc/brevis/mcp.yml:ro
     # The customer's visual identity. Commented out because the default
     # installation has no file at all — uncomment after copying
     # `brand.example.yaml` to `brand.yaml`. Read-only: the API never writes to
-    # it.
-    # volumes:
+    # it. It goes in the `volumes:` above.
     #   - ./brand.yaml:/etc/brevis/brand.yaml:ro
     # environment also needs BREVIS_BRAND_FILE: /etc/brevis/brand.yaml
     depends_on:

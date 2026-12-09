@@ -432,6 +432,12 @@ serve-down:
 endpoints-demo: ## Ingests, builds and serves through brevis-sql-api, showing the cache follow the data
 	@./examples/endpoints/demo.sh
 
+# /mcp AGAINST THE LOCAL STACK: signs in with this machine's login, mints an
+# mcp token (kept in examples/mcp/.token, ignored by git) and speaks the
+# protocol with it. Needs the login `make up-data` makes.
+mcp-demo: ## Mints an mcp token and calls /mcp with it, then says how to connect a client
+	@./examples/mcp/demo.sh
+
 serve-restart: serve-down serve-up ## Rebuilds `brevis-sql serve` and reloads it
 
 down: ## Tears the local environment down
@@ -577,4 +583,4 @@ smoke: ## Checks the api's /health and /ready, and that the gateway accepts an e
 	  -d '{"event_id":"smoke","occurred_at":"2026-01-01T00:00:00Z","host":"smoke.example.com","region":"local"}' \
 	  | grep -q '^202$$' && echo 202 || { echo "not 202: see 'docker compose logs gateway'"; exit 1; }
 
-.PHONY: help local-password-check build test test-int test-db check up down serve-up serve-down serve-restart endpoints-demo endpoints-publish endpoints-build logs smoke dev generate spa tailwind-install image image-push image-smoke
+.PHONY: help local-password-check build test test-int test-db check up down serve-up serve-down serve-restart endpoints-demo mcp-demo endpoints-publish endpoints-build logs smoke dev generate spa tailwind-install image image-push image-smoke
