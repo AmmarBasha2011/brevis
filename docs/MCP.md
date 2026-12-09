@@ -17,16 +17,41 @@ an agent reaches a tool:
 **What exists today.** The protocol, the tokens, the file, the response
 ceiling, the audit trail, and these tools:
 
-| tool | group | what it is |
+| group | tool | what it reads |
 |---|---|---|
-| `list_workflows` | `workflows` | the Workflows screen's list, with its filters |
-| `sql_tree` | `sql` | the connections that can be queried, and one's schemas and tables |
-| `sql_describe` | `sql` | a table's columns |
-| `sql_query` | `sql` | one statement, run by `brevis-sql serve` |
-| `sql_cost` | `sql` | what a statement would cost, without running it |
+| `workflows` | `list_workflows` | the workflows, with schedule and state, filtered |
+| | `get_workflow` | one workflow as published: its YAML, steps, the params it accepts, schedule, stats, latest runs |
+| | `get_workflow_graph` | its steps and what each depends on |
+| `runs` | `list_runs` | runs, by state, workflow and time |
+| | `get_run` | one run: status, trigger, the params it ran with, every step and its attempts, why it is in its state, alerts, context |
+| | `get_run_graph` | the graph with each step's state in that run |
+| | `get_run_log` | what the steps printed, from the end (`tail_lines`, default 200) |
+| | `get_overview` | indicators, queue, next and recent runs, events, over 24h, 7d or 30d |
+| | `get_attention` | what is failing, late or stale right now |
+| `catalog` | `list_destinations` | every destination, who writes it and whether it is on time |
+| | `get_destination` | one destination: its writers and loads |
+| `streams` | `list_streams`, `get_stream` | the gateways' streams as declared: schema, batching, destinations, dead letter |
+| | `list_stream_metrics`, `get_stream_metrics` | their live volume per minute (never the events) |
+| | `list_loads`, `get_load` | the steps that write a destination, and a step's configuration |
+| `sql` | `sql_tree` | the connections that can be queried, and one's schemas and tables |
+| | `sql_describe` | a table's columns |
+| | `sql_query` | one statement, run by `brevis-sql serve` |
+| | `sql_cost` | what a statement would cost, without running it |
 
-The other groups are accepted by the file and by a token, and have no tools
-yet; turning one on is harmless and offers nothing.
+**An agent reads what the console reads.** Every `GET /api/*` of the engine is
+one of these tools or is left out on purpose, with the reason beside it in
+`internal/api/mcp_read.go`, and a test fails when a route is added without
+that decision. Left out: the console's own plumbing (session, configuration,
+translations, palette), the event stream, and everything about tokens, which
+people manage. What the console has no route for (a connection's credentials,
+a file in your repository) no tool reaches either.
+
+`get_run_log` answers `{"totalLines", "omittedLines", "text"}`: the log is
+kept from its end, since that is where a run says how it finished.
+
+The groups `endpoints`, `trigger`, `schedule` and `ingest` are accepted by the
+file and by a token, and have no tools yet; turning one on is harmless and
+offers nothing.
 
 ## Turn it on
 

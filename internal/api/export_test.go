@@ -25,3 +25,6 @@ func (u *UI) WithLogger(log *slog.Logger) *UI {
 	u.log = log
 	return u
 }
+
+// MCPNoTool is every GET the engine decided an agent has no tool for.
+var MCPNoTool = mcpNoTool

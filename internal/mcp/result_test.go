@@ -135,3 +135,35 @@ func TestResultTheRegistryHoldsEveryToolToTheCeiling(t *testing.T) {
 		t.Errorf("not a list: %+v, %v; want it refused", whole, err)
 	}
 }
+
+func TestTailKeepsTheEndAndSaysWhatItLeftOut(t *testing.T) {
+	read := func(res mcp.Result) (total, omitted int, text string) {
+		t.Helper()
+		var out struct {
+			TotalLines, OmittedLines int
+			Text                     string
+		}
+		if err := json.Unmarshal([]byte(res.Text), &out); err != nil {
+			t.Fatalf("%v: %s", err, res.Text)
+		}
+		return out.TotalLines, out.OmittedLines, out.Text
+	}
+	log := "one\ntwo\nthree\nfour\n"
+
+	if total, omitted, text := read(mcp.Tail(mcp.Result{Text: log}, 200, 1<<20)); total != 4 || omitted != 0 || text != "one\ntwo\nthree\nfour" {
+		t.Errorf("a short log: %d %d %q", total, omitted, text)
+	}
+	if total, omitted, text := read(mcp.Tail(mcp.Result{Text: log}, 2, 1<<20)); total != 4 || omitted != 2 || text != "three\nfour" {
+		t.Errorf("the last two: %d %d %q", total, omitted, text)
+	}
+	if total, omitted, text := read(mcp.Tail(mcp.Result{}, 200, 1<<20)); total != 0 || omitted != 0 || text != "" {
+		t.Errorf("an empty log: %d %d %q", total, omitted, text)
+	}
+	// Over the ceiling in bytes: still JSON, still the end, and it fits.
+	long := strings.Repeat(strings.Repeat("x", 99)+"\n", 1000) + "the last line\n"
+	res := mcp.Tail(mcp.Result{Text: long}, 5000, 4096)
+	total, omitted, text := read(res)
+	if len(res.Text) > 4096 || total != 1001 || omitted == 0 || omitted >= 1001 || !strings.HasSuffix(text, "the last line") {
+		t.Errorf("a long log: %d bytes, %d of %d omitted, ends %q", len(res.Text), omitted, total, text[max(0, len(text)-20):])
+	}
+}

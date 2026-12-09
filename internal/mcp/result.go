@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"sort"
+	"strings"
 )
 
 // Fit holds a tool's answer to max bytes of text.
@@ -70,4 +71,30 @@ func cutRows(text string, max int, field string) (string, bool) {
 		return "", false
 	}
 	return out, true
+}
+
+// Tail is a text answer as its last lines: the document
+// {"totalLines","omittedLines","text"}, holding at most lines lines and at
+// most max bytes, cut from the START so what is kept is the end. A log says
+// how it ended on its last lines, and that is what a reader came for.
+func Tail(res Result, lines, max int) Result {
+	all := strings.Split(strings.TrimRight(res.Text, "\n"), "\n")
+	if res.Text == "" {
+		all = nil
+	}
+	kept := all
+	if lines > 0 && len(kept) > lines {
+		kept = kept[len(kept)-lines:]
+	}
+	for {
+		text, _ := json.Marshal(map[string]any{
+			"totalLines": len(all), "omittedLines": len(all) - len(kept), "text": strings.Join(kept, "\n"),
+		})
+		if len(text) <= max || len(kept) == 0 {
+			return Result{Text: string(text), IsError: res.IsError, Status: res.Status}
+		}
+		// Halve until it fits: a line can be long, so counting bytes per
+		// line would be a second estimate of what Marshal already knows.
+		kept = kept[len(kept)-len(kept)/2:]
+	}
 }

@@ -27,12 +27,13 @@ JSON
 )
 
 echo >&2
+asked=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 claude -p "$Q" \
   --mcp-config "$config" --strict-mcp-config \
   --tools "" --allowedTools "mcp__brevis-local" \
   ${MODEL:+--model "$MODEL"}
 
 echo >&2
-echo "what it called (the API's audit lines of the last two minutes):" >&2
-docker compose logs --since 2m api 2>/dev/null | grep 'mcp call' \
+echo "what it called (the API's audit lines since the question):" >&2
+docker compose logs --since "$asked" api 2>/dev/null | grep 'mcp call' \
   | sed -E 's/.*(tool=[a-z_]+).*(outcome=[a-z]+) (ms=[0-9]+).*/  \1 \2 \3/' >&2 || true

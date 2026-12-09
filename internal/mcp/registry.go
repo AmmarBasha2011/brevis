@@ -23,6 +23,12 @@ type Route struct {
 	// Query are the arguments sent in the query string, and Body the ones
 	// sent as fields of a JSON body, each under its own name.
 	Query, Body []string
+	// Rename gives an argument another name on the wire, where the route's
+	// own (a one-letter query key) would tell an agent nothing.
+	Rename map[string]string
+	// Local are the arguments the tool keeps for itself (Tool.After) and
+	// the route never sees.
+	Local []string
 }
 
 // Hints are what a tool tells the client about itself (Annotations).
@@ -52,6 +58,10 @@ type Tool struct {
 	// lets the call through. It is for a rule the route cannot hold because
 	// it is about the TOKEN, which the route never sees.
 	Before func(ctx context.Context, p Principal, args json.RawMessage) (*Result, error)
+	// After, when set, reshapes a successful answer before the ceiling is
+	// applied: max is that ceiling, in bytes, and what After returns must
+	// respect it itself when the route's answer is not a list Fit can cut.
+	After func(res Result, args json.RawMessage, max int) Result
 	// HintsFor, when set, are the hints as this caller should read them: a
 	// tool that only reads for one token and may write for another.
 	HintsFor func(p Principal) Hints
@@ -314,6 +324,9 @@ func (r *Registry) call(ctx context.Context, p Principal, t Tool, found bool, ar
 	res, err := r.run(ctx, p, t, args)
 	if err != nil {
 		return Result{}, err
+	}
+	if t.After != nil && !res.IsError {
+		res = t.After(res, args, r.cfg.MaxResponseBytes)
 	}
 	return Fit(res, r.cfg.MaxResponseBytes, t.Rows), nil
 }

@@ -103,7 +103,12 @@ func TestRouteARestPlaceholderKeepsItsSlashes(t *testing.T) {
 	if got := req.URL.EscapedPath(); got != "/api/ingest/streams/gw/v1/orders%20created" {
 		t.Errorf("path = %s", got)
 	}
-	for _, v := range []string{"v1/../x", "v1//x", "/v1", "v1/"} {
+	// A path is written with its leading slash, which is the route's own.
+	req, err = rt.Request(context.Background(), json.RawMessage(`{"gateway":"gw","path":"/v1/orders"}`))
+	if err != nil || req.URL.EscapedPath() != "/api/ingest/streams/gw/v1/orders" {
+		t.Errorf("a path with its slash: %v, %v", req, err)
+	}
+	for _, v := range []string{"v1/../x", "v1//x", "//v1", "v1/"} {
 		if _, err := rt.Request(context.Background(), json.RawMessage(`{"gateway":"gw","path":"`+v+`"}`)); err == nil {
 			t.Errorf("path %q was taken", v)
 		}
@@ -151,5 +156,32 @@ func TestRouteProbeReachesItsOwnPattern(t *testing.T) {
 	gone := mcp.Route{Method: "GET", Path: "/api/removed/{id}"}
 	if _, pattern := mux.Handler(gone.Probe()); pattern == gone.Pattern() {
 		t.Error("a route that is not registered matched")
+	}
+}
+
+// An argument can travel under the route's own name for it, and one the tool
+// keeps for itself never reaches the route.
+func TestRouteRenamesAnArgumentAndKeepsALocalOne(t *testing.T) {
+	in := &mcp.Schema{Type: "object", Properties: map[string]*mcp.Schema{
+		"target": {Type: "string"}, "tail_lines": {Type: "integer"},
+	}}
+	tool := mcp.Tool{Name: "t", Group: mcp.GroupCatalog, Description: "d", Input: in,
+		Route: mcp.Route{Method: "GET", Path: "/api/catalog/target", Query: []string{"target"},
+			Rename: map[string]string{"target": "u"}, Local: []string{"tail_lines"}}}
+	r := mcp.NewRegistry(registryConfig(t, "catalog"), nil, quiet())
+	if err := r.Add(tool); err != nil {
+		t.Fatal(err)
+	}
+	req, err := tool.Route.Request(context.Background(), json.RawMessage(`{"target":"postgres://w/s/t","tail_lines":5}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if q := req.URL.Query(); q.Get("u") != "postgres://w/s/t" || len(q) != 1 {
+		t.Errorf("query = %v; want u alone", q)
+	}
+	bad := tool
+	bad.Name, bad.Route.Rename = "t2", map[string]string{"nope": "x"}
+	if err := r.Add(bad); err == nil {
+		t.Error("a rename of no argument was registered")
 	}
 }

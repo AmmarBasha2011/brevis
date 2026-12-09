@@ -10,7 +10,9 @@ instructions: |
   about data, find the connection and its tables with sql_tree, read a
   table's columns with sql_describe, then run one statement with sql_query.
   Aggregate in SQL and select only the columns you need. Say which workflow
-  wrote a table when it matters; list_workflows has them.
+  wrote a table when it matters; list_destinations has that.
+  To explain a run, read get_run for its steps and get_run_log for what they
+  printed. To explain a workflow, get_workflow has its YAML.
 
 tools:
   workflows: true    # read workflows

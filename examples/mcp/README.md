@@ -66,6 +66,10 @@ MCP_WRITE=1 make mcp-ask Q="how many rows does each table have?"
 ## Things to ask
 
 ```bash
+make mcp-ask Q="is anything failing or late right now?"
+make mcp-ask Q="what did the last run of daily_sales do, step by step, and what did it print?"
+make mcp-ask Q="which params does daily_sales accept, and which steps run only on a condition?"
+make mcp-ask Q="who writes sales.daily, and when was it last loaded?"
 make mcp-ask Q="how many rows does each table in the warehouse have?"
 make mcp-ask Q="what were the three best-selling SKUs, and which workflow loaded that table?"
 make mcp-ask Q="trigger a run of daily_sales"     # it cannot: no such tool for this token

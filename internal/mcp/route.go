@@ -61,6 +61,17 @@ func (rt Route) check(in *Schema) error {
 		}
 		bound[name]++
 	}
+	for _, name := range rt.Local {
+		if _, ok := in.Properties[name]; !ok {
+			return fmt.Errorf("route: local %q is not an argument", name)
+		}
+		bound[name]++
+	}
+	for name := range rt.Rename {
+		if !contains(rt.Query, name) && !contains(rt.Body, name) {
+			return fmt.Errorf("route: rename %q is not a query or a body argument", name)
+		}
+	}
 	for name := range in.Properties {
 		if bound[name] != 1 {
 			return fmt.Errorf("route: the argument %q must go to exactly one of the path, the query and the body", name)
@@ -89,7 +100,9 @@ func (rt Route) Request(ctx context.Context, args json.RawMessage) (*http.Reques
 		value := scalar(in[name])
 		segments := []string{value}
 		if rest {
-			segments = strings.Split(value, "/")
+			// A path is written with its leading slash ("/v1/orders"); the
+			// route's own slash is already there.
+			segments = strings.Split(strings.TrimPrefix(value, "/"), "/")
 		}
 		for i, s := range segments {
 			if s == "" || s == "." || s == ".." {
@@ -109,10 +122,10 @@ func (rt Route) Request(ctx context.Context, args json.RawMessage) (*http.Reques
 		case nil:
 		case []any:
 			for _, item := range v {
-				query.Add(name, scalar(item))
+				query.Add(rt.wire(name), scalar(item))
 			}
 		default:
-			query.Set(name, scalar(v))
+			query.Set(rt.wire(name), scalar(v))
 		}
 	}
 	target := path
@@ -124,7 +137,7 @@ func (rt Route) Request(ctx context.Context, args json.RawMessage) (*http.Reques
 		fields := map[string]any{}
 		for _, name := range rt.Body {
 			if v, ok := in[name]; ok {
-				fields[name] = v
+				fields[rt.wire(name)] = v
 			}
 		}
 		body, _ = json.Marshal(fields)
@@ -138,6 +151,14 @@ func (rt Route) Request(ctx context.Context, args json.RawMessage) (*http.Reques
 		req.Header.Set("Content-Type", "application/json")
 	}
 	return req, nil
+}
+
+// wire is the argument's name as the route reads it.
+func (rt Route) wire(name string) string {
+	if as, ok := rt.Rename[name]; ok {
+		return as
+	}
+	return name
 }
 
 // Probe is a request that reaches the route with made-up path values, for
