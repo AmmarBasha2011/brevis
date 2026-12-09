@@ -23,6 +23,9 @@ spec:
         app.kubernetes.io/component: api
       annotations:
         {{- include "brevis.scrapeAnnotations" . | nindent 8 }}
+        # The scheduler's collector reads the use of the mcp tokens off this
+        # pod's metrics port (docs/OBSERVABILITY.md); it takes nothing else.
+        brevis.sh/metrics-kind: engine
         {{- with .Values.podAnnotations }}{{- toYaml . | nindent 8 }}{{- end }}
         {{- if .Values.brand.enabled }}
         checksum/brand: {{ .Values.brand.content | toYaml | sha256sum }}

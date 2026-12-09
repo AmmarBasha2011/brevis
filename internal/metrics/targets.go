@@ -14,7 +14,17 @@ const (
 	// or an API's own series (see Collector.ingestAll): it has no pods of its
 	// own, so discovery never announces it.
 	Tokens Kind = "tokens"
+	// Engine is the engine's own /metrics. The console reads one thing off it:
+	// the use of the mcp tokens, which the engine checks itself and counts in
+	// the same series a gateway does. Nothing else there is a row on a screen,
+	// so its spec takes no series and only the tokens companion is fed.
+	Engine Kind = "engine"
 )
+
+// EngineOwner is the owner every engine target has, whatever its pod says: it
+// is the owner the engine files its mcp tokens under (postgres.MCPOwner), and
+// the tokens' traffic is looked up by owner and token id.
+const EngineOwner = "engine"
 
 // maxTargets bounds what this process scrapes every few seconds: replicas of a
 // few gateways and APIs, not a fleet.
@@ -72,6 +82,7 @@ var (
 )
 
 var specs = map[Kind]*spec{
+	Engine: {classify: func(Sample) (string, class, int) { return "", skip, 0 }},
 	Tokens: {
 		counters: TokenMeasures,
 		classify: func(s Sample) (string, class, int) {
