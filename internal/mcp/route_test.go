@@ -1,0 +1,155 @@
+package mcp_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"brevis.sh/brevis/internal/mcp"
+)
+
+func routedTool() mcp.Tool {
+	return mcp.Tool{
+		Name: "trigger_workflow", Group: mcp.GroupTrigger, Description: "Start a run.",
+		Input: &mcp.Schema{Type: "object", Required: []string{"workflow"}, Properties: map[string]*mcp.Schema{
+			"workflow": {Type: "string"},
+			"dry_run":  {Type: "boolean"},
+			"tag":      {Type: "array", Items: &mcp.Schema{Type: "string"}},
+			"page":     {Type: "integer"},
+			"params":   {Type: "object", Open: true},
+			"slot":     {Type: "string"},
+		}},
+		Route: mcp.Route{Method: "POST", Path: "/api/workflows/{workflow}/trigger",
+			Query: []string{"dry_run", "tag", "page"}, Body: []string{"params", "slot"}},
+	}
+}
+
+// EACH ARGUMENT GOES WHERE THE ROUTE SAYS: the path, the query or the body,
+// and nowhere else.
+func TestRouteBuildsTheRequestFromTheArguments(t *testing.T) {
+	req, err := routedTool().Route.Request(context.Background(), json.RawMessage(
+		`{"workflow":"daily sales","dry_run":true,"tag":["finance","a&b"],"page":2,"params":{"day":"2026-01-01","n":3},"slot":"2026-01-01T00:00:00Z"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if req.Method != "POST" || req.URL.EscapedPath() != "/api/workflows/daily%20sales/trigger" {
+		t.Errorf("%s %s; want the workflow escaped into the path", req.Method, req.URL.EscapedPath())
+	}
+	if got := req.URL.RawQuery; got != "dry_run=true&page=2&tag=finance&tag=a%26b" {
+		t.Errorf("query = %s; want each value once and the list repeated", got)
+	}
+	body, _ := io.ReadAll(req.Body)
+	same(t, string(body), `{"params":{"day":"2026-01-01","n":3},"slot":"2026-01-01T00:00:00Z"}`)
+	if req.Header.Get("Content-Type") != "application/json" {
+		t.Errorf("Content-Type = %q", req.Header.Get("Content-Type"))
+	}
+}
+
+// What the agent left out is left out: no empty query value, no null field.
+func TestRouteLeavesOutWhatWasNotSent(t *testing.T) {
+	req, err := routedTool().Route.Request(context.Background(), json.RawMessage(`{"workflow":"daily"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(req.Body)
+	if req.URL.RawQuery != "" || strings.TrimSpace(string(body)) != "{}" {
+		t.Errorf("query %q, body %s; want neither", req.URL.RawQuery, body)
+	}
+	get := mcp.Route{Method: "GET", Path: "/api/workflows"}
+	req, _ = get.Request(context.Background(), json.RawMessage(`{}`))
+	if body, _ := io.ReadAll(req.Body); len(body) != 0 || req.Header.Get("Content-Type") != "" {
+		t.Errorf("a GET went with a body: %q", body)
+	}
+}
+
+// A PATH ARGUMENT NEVER CHANGES THE ROUTE. A slash is a character of the
+// value, and a dot segment is refused: nothing an agent sends walks from the
+// tool's route to another one.
+func TestRouteAPathArgumentCannotLeaveItsSegment(t *testing.T) {
+	rt := routedTool().Route
+	req, err := rt.Request(context.Background(), json.RawMessage(`{"workflow":"../tokens"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := req.URL.EscapedPath(); got != "/api/workflows/..%2Ftokens/trigger" {
+		t.Errorf("path = %s; want the slash escaped", got)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /api/workflows/{workflow}/trigger", func(http.ResponseWriter, *http.Request) {})
+	mux.HandleFunc("POST /api/tokens/trigger", func(http.ResponseWriter, *http.Request) {})
+	if _, pattern := mux.Handler(req); pattern != rt.Pattern() {
+		t.Errorf("the mux matched %q; want the tool's own route", pattern)
+	}
+	for _, v := range []string{"", ".", ".."} {
+		_, err := rt.Request(context.Background(), json.RawMessage(`{"workflow":"`+v+`"}`))
+		var bad *mcp.ArgsError
+		if !errors.As(err, &bad) || bad.Msg != "workflow is not a valid path value" {
+			t.Errorf("workflow %q: err = %v; want it refused", v, err)
+		}
+	}
+}
+
+// A {name...} placeholder takes several segments, each escaped on its own.
+func TestRouteARestPlaceholderKeepsItsSlashes(t *testing.T) {
+	rt := mcp.Route{Method: "GET", Path: "/api/ingest/streams/{gateway}/{path...}"}
+	req, err := rt.Request(context.Background(), json.RawMessage(`{"gateway":"gw","path":"v1/orders created"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := req.URL.EscapedPath(); got != "/api/ingest/streams/gw/v1/orders%20created" {
+		t.Errorf("path = %s", got)
+	}
+	for _, v := range []string{"v1/../x", "v1//x", "/v1", "v1/"} {
+		if _, err := rt.Request(context.Background(), json.RawMessage(`{"gateway":"gw","path":"`+v+`"}`)); err == nil {
+			t.Errorf("path %q was taken", v)
+		}
+	}
+}
+
+// A ROUTE THAT DOES NOT MATCH ITS SCHEMA IS REFUSED WHEN THE TOOL IS
+// REGISTERED: an argument bound nowhere would be accepted and dropped, which
+// an agent reads as applied.
+func TestRegistryRefusesARouteThatDoesNotMatchItsSchema(t *testing.T) {
+	for name, mutate := range map[string]func(*mcp.Tool){
+		"an argument bound nowhere":       func(t *mcp.Tool) { t.Route.Body = []string{"params"} },
+		"an argument bound twice":         func(t *mcp.Tool) { t.Route.Query = append(t.Route.Query, "slot") },
+		"a placeholder with no argument":  func(t *mcp.Tool) { t.Route.Path = "/api/workflows/{slug}/trigger" },
+		"a query name with no argument":   func(t *mcp.Tool) { t.Route.Query = append(t.Route.Query, "limit") },
+		"a body name with no argument":    func(t *mcp.Tool) { t.Route.Body = append(t.Route.Body, "from_run") },
+		"a path argument not required":    func(t *mcp.Tool) { t.Input.Required = nil },
+		"a path argument that is a bool":  func(t *mcp.Tool) { t.Input.Properties["workflow"] = &mcp.Schema{Type: "boolean"} },
+		"an object in the query":          func(t *mcp.Tool) { t.Route.Query, t.Route.Body = append(t.Route.Query, "params"), []string{"slot"} },
+		"another method":                  func(t *mcp.Tool) { t.Route.Method = "DELETE" },
+		"a GET with a body":               func(t *mcp.Tool) { t.Route.Method = "GET" },
+		"a path that does not start at /": func(t *mcp.Tool) { t.Route.Path = "api/workflows/{workflow}/trigger" },
+	} {
+		bad := routedTool()
+		mutate(&bad)
+		r := mcp.NewRegistry(registryConfig(t, "trigger"), nil, quiet())
+		if err := r.Add(bad); err == nil {
+			t.Errorf("%s: registered", name)
+		}
+	}
+	r := mcp.NewRegistry(registryConfig(t, "trigger"), nil, quiet())
+	if err := r.Add(routedTool()); err != nil {
+		t.Errorf("the well-formed tool: %v", err)
+	}
+}
+
+func TestRouteProbeReachesItsOwnPattern(t *testing.T) {
+	rt := mcp.Route{Method: "GET", Path: "/api/ingest/streams/{gateway}/{path...}"}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/ingest/streams/{gateway}/{path...}", func(http.ResponseWriter, *http.Request) {})
+	mux.HandleFunc("GET /", func(http.ResponseWriter, *http.Request) {})
+	if _, pattern := mux.Handler(rt.Probe()); pattern != rt.Pattern() {
+		t.Errorf("the probe matched %q; want %q", pattern, rt.Pattern())
+	}
+	gone := mcp.Route{Method: "GET", Path: "/api/removed/{id}"}
+	if _, pattern := mux.Handler(gone.Probe()); pattern == gone.Pattern() {
+		t.Error("a route that is not registered matched")
+	}
+}

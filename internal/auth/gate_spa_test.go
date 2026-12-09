@@ -1,6 +1,7 @@
 package auth_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -143,5 +144,30 @@ func TestAPublicPathTellsAStrangerFromAnOperator(t *testing.T) {
 	openGate.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/api/config", nil))
 	if open {
 		t.Error("an open console marked its visitor as a stranger")
+	}
+}
+
+// A request the engine makes to itself for an MCP token names that token as
+// the operator and is nobody's anonymous visit, even when the outer request
+// came in through a free path with no session.
+func TestActingAsNamesTheCallerAndIsNotAnonymous(t *testing.T) {
+	var outer context.Context
+	gate := &auth.Gate{
+		Cred: credential(t, "operator", "long-test-password"),
+		Next: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { outer = r.Context() }),
+	}
+	gate.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/mcp", nil))
+	if outer == nil || !auth.Anonymous(outer) || auth.OperatorOf(outer) != "" {
+		t.Fatal("the free path did not arrive as an anonymous request")
+	}
+	inner := auth.ActingAs(outer, "mcp:analyst")
+	if auth.OperatorOf(inner) != "mcp:analyst" || auth.Anonymous(inner) || !auth.StillSignedIn(inner) {
+		t.Errorf("operator %q, anonymous %v, still signed in %v; want mcp:analyst, false, true",
+			auth.OperatorOf(inner), auth.Anonymous(inner), auth.StillSignedIn(inner))
+	}
+	// A session re-check of the outer request does not follow the inner one.
+	expired := auth.WithRecheck(outer, func() bool { return false })
+	if !auth.StillSignedIn(auth.ActingAs(expired, "mcp:analyst")) {
+		t.Error("the inner request re-checked a session it does not have")
 	}
 }

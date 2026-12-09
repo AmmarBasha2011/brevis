@@ -61,6 +61,9 @@ func (t Tool) check() error {
 	if err := t.Input.check(""); err != nil {
 		return fmt.Errorf("mcp: tool %s: input %w", t.Name, err)
 	}
+	if err := t.Route.check(t.Input); err != nil {
+		return fmt.Errorf("mcp: tool %s: %w", t.Name, err)
+	}
 	return nil
 }
 

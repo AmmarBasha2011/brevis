@@ -168,6 +168,10 @@ type UI struct {
 	// nil keeps /mcp answering 404 (mcp_api.go).
 	mcpConfig *mcp.Config
 	mcpTokens MCPAuth
+	mcpTools  *mcp.Registry
+	// mux is the routes Registrar registered: a tool's call is a request to
+	// them, made in this process.
+	mux *http.ServeMux
 
 	// attention is the Catalog badge's count, kept for attentionTTL: the
 	// catalog is read whole to count it, and every page draws the badge.
@@ -377,6 +381,16 @@ func (u *UI) Registrar(mux *http.ServeMux) {
 	u.registerCatalogAPI(mux)
 	u.registerMetricsAPI(mux)
 	u.registerTokensAPI(mux)
+
+	// Last, because the MCP tools name routes registered above: a tool whose
+	// route is gone stops the engine here, at start, and in every test that
+	// builds these routes.
+	u.mux = mux
+	if u.mcpTools != nil {
+		if err := mcpRoutesRegistered(mux, u.mcpTools.Static()); err != nil {
+			panic(err)
+		}
+	}
 }
 
 // targetCeiling matches the engine's own bound on a target. A legacy label

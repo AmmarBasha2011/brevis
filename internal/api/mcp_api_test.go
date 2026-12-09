@@ -47,15 +47,17 @@ func mcpConfig(t *testing.T, file string) *mcp.Config {
 // console credential, and the routes. cfg nil is an engine with no mcp.yml.
 func mcpEngine(t *testing.T, cfg *mcp.Config, tokens api.MCPAuth) *api.Server {
 	t.Helper()
+	return mcpEngineOf(t, listUI(), cfg, tokens)
+}
+
+func mcpEngineOf(t *testing.T, ui *api.UI, cfg *mcp.Config, tokens api.MCPAuth) *api.Server {
+	t.Helper()
 	hash, err := auth.GenerateHash("long-test-password")
 	if err != nil {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	ui := api.NewUI(nil, nil, nil, nil, nil, catalogFake{}, branding.Default(), log).
-		WithVersion("0.49.0", nil).
-		WithMCP(cfg, tokens)
-	return api.NewServerWithAuth(log, nil, ui,
+	return api.NewServerWithAuth(log, nil, ui.WithVersion("0.49.0", nil).WithMCP(cfg, tokens),
 		auth.Credential{User: "ana", Hash: hash, Secret: []byte("a-test-secret-with-more-than-32-bytes")}, true)
 }
 
@@ -111,7 +113,7 @@ func TestMCPATokenConnectsWithNoSession(t *testing.T) {
 
 	rec = mcpDo(s, mcpCall{bearer: mcpSecret, body: `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`})
 	if got := strings.TrimSpace(rec.Body.String()); got != `{"jsonrpc":"2.0","id":2,"result":{"tools":[]}}` {
-		t.Errorf("tools/list = %s; want no tool yet", got)
+		t.Errorf("tools/list = %s; want no tool: the file turns no group on", got)
 	}
 }
 
@@ -213,5 +215,207 @@ func TestMCPATokenListThatCannotBeReadIs503(t *testing.T) {
 	rec := mcpDo(s, mcpCall{bearer: mcpSecret, body: mcpPing})
 	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("WWW-Authenticate") != "" {
 		t.Errorf("%d, WWW-Authenticate %q; want 503 and no challenge", rec.Code, rec.Header().Get("WWW-Authenticate"))
+	}
+}
+
+// rpc posts one JSON-RPC request as the test token and decodes the answer.
+func rpc(t *testing.T, s *api.Server, body string) map[string]any {
+	t.Helper()
+	rec := mcpDo(s, mcpCall{bearer: mcpSecret, body: body})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("%v: %s", err, rec.Body)
+	}
+	return out
+}
+
+// toolText is the text of a tools/call answer, and whether it is an error.
+func toolText(t *testing.T, answer map[string]any) (string, bool) {
+	t.Helper()
+	result, ok := answer["result"].(map[string]any)
+	if !ok {
+		t.Fatalf("no result: %v", answer)
+	}
+	content := result["content"].([]any)
+	if len(content) != 1 {
+		t.Fatalf("content = %v; want one text", content)
+	}
+	isError, _ := result["isError"].(bool)
+	return content[0].(map[string]any)["text"].(string), isError
+}
+
+// THE FIRST TOOL, END TO END: a token with the workflows scope lists
+// list_workflows, calls it with a filter, and reads the JSON the console's
+// Workflows screen reads.
+func TestMCPListWorkflowsAnswersWhatTheConsoleReads(t *testing.T) {
+	s := mcpEngine(t, mcpConfig(t, "name: brevis\ntools:\n  workflows: true\n"), mcpTokens{scopes: []string{"workflows"}})
+
+	list := rpc(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+	tools := list["result"].(map[string]any)["tools"].([]any)
+	if len(tools) != 1 {
+		t.Fatalf("tools = %v; want list_workflows alone", tools)
+	}
+	tool := tools[0].(map[string]any)
+	hints := tool["annotations"].(map[string]any)
+	if tool["name"] != "list_workflows" || hints["readOnlyHint"] != true || hints["destructiveHint"] != false {
+		t.Errorf("tool = %v; want list_workflows, read-only", tool)
+	}
+	props := tool["inputSchema"].(map[string]any)["properties"].(map[string]any)
+	for _, arg := range []string{"q", "state", "tag", "project", "page"} {
+		if _, ok := props[arg]; !ok {
+			t.Errorf("the schema lacks %s", arg)
+		}
+	}
+
+	text, isError := toolText(t, rpc(t, s,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_workflows","arguments":{"tag":["finance"],"state":"failing"}}}`))
+	if isError {
+		t.Fatalf("the call was refused: %s", text)
+	}
+	var body struct {
+		Rows     []struct{ Slug string }
+		Total    int
+		Filtered int
+	}
+	if err := json.Unmarshal([]byte(text), &body); err != nil {
+		t.Fatalf("the text is not the route's JSON: %v\n%s", err, text)
+	}
+	if len(body.Rows) != 1 || body.Rows[0].Slug != "daily_refunds" || body.Total != 3 || body.Filtered != 1 {
+		t.Errorf("rows = %+v, total %d, filtered %d; want the one failing finance workflow of three", body.Rows, body.Total, body.Filtered)
+	}
+}
+
+// A token without the scope, and a file with the group off, see no tool and
+// cannot call it: the answer is the one for a tool that does not exist.
+func TestMCPAToolOutOfReachIsNotListedAndNotCallable(t *testing.T) {
+	for name, c := range map[string]struct {
+		file   string
+		scopes []string
+	}{
+		"the token lacks the scope": {"name: brevis\ntools:\n  workflows: true\n", []string{"runs"}},
+		"the file keeps it off":     {"name: brevis\ntools:\n  runs: true\n", []string{"workflows", "runs"}},
+	} {
+		s := mcpEngine(t, mcpConfig(t, c.file), mcpTokens{scopes: c.scopes})
+		list := rpc(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+		if tools := list["result"].(map[string]any)["tools"].([]any); len(tools) != 0 {
+			t.Errorf("%s: listed %v", name, tools)
+		}
+		call := rpc(t, s, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_workflows"}}`)
+		unknown := rpc(t, s, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"no_such_tool"}}`)
+		got, _ := call["error"].(map[string]any)
+		want, _ := unknown["error"].(map[string]any)
+		if got == nil || got["code"] != float64(-32602) || got["code"] != want["code"] ||
+			strings.Replace(got["message"].(string), "list_workflows", "X", 1) != strings.Replace(want["message"].(string), "no_such_tool", "X", 1) {
+			t.Errorf("%s: %v; want the answer of an unknown tool, %v", name, got, want)
+		}
+	}
+}
+
+// An argument off the schema is refused before the route is asked.
+func TestMCPAnArgumentOffTheSchemaIsInvalidParams(t *testing.T) {
+	s := mcpEngine(t, mcpConfig(t, "name: brevis\ntools:\n  workflows: true\n"), mcpTokens{scopes: []string{"workflows"}})
+	out := rpc(t, s, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_workflows","arguments":{"state":"broken"}}}`)
+	e, _ := out["error"].(map[string]any)
+	if e == nil || e["code"] != float64(-32602) || e["message"] != "Invalid params: state must be one of failing, running, paused, manual" {
+		t.Errorf("answer = %v", out)
+	}
+}
+
+// A ROUTE THAT REFUSES IS STILL AN ANSWER: its body and its code, marked
+// isError, so the agent reads what the console would have shown.
+func TestMCPARouteThatFailsComesBackAsAnErrorResult(t *testing.T) {
+	ui := api.NewUI(failingReads{}, nil, nil, nil, nil, catalogFake{}, branding.Default(), slog.New(slog.DiscardHandler))
+	s := mcpEngineOf(t, ui, mcpConfig(t, "name: brevis\ntools:\n  workflows: true\n"), mcpTokens{scopes: []string{"workflows"}})
+	text, isError := toolText(t, rpc(t, s, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_workflows"}}`))
+	if !isError || text != `{"error":"unavailable"}` {
+		t.Errorf("text %q, isError %v; want the route's own error body", text, isError)
+	}
+}
+
+// THE DISPATCH, OVER ROUTES OF ITS OWN: each argument arrives where the tool's
+// route says, the route sees the token as its operator and a JSON request,
+// and what it answers comes back whole.
+func TestMCPDispatchSendsEachArgumentToItsPlace(t *testing.T) {
+	type seen struct {
+		ID, Query, Body, Operator, ContentType string
+		Anonymous                              bool
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /test/{id}/echo", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		_ = json.NewEncoder(w).Encode(seen{r.PathValue("id"), r.URL.RawQuery, string(body), auth.OperatorOf(r.Context()),
+			r.Header.Get("Content-Type"), auth.Anonymous(r.Context())})
+	})
+	mux.HandleFunc("GET /test/{id}", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"not_found"}` + "\n"))
+	})
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("the console's shell")) })
+	run := api.MCPDispatcherOver(mux, slog.New(slog.DiscardHandler))
+	echo := mcp.Tool{Name: "echo", Group: mcp.GroupTrigger, Description: "Echo.",
+		Input: &mcp.Schema{Type: "object", Required: []string{"id"}, Properties: map[string]*mcp.Schema{
+			"id": {Type: "string"}, "limit": {Type: "integer"}, "params": {Type: "object", Open: true}}},
+		Route: mcp.Route{Method: "POST", Path: "/test/{id}/echo", Query: []string{"limit"}, Body: []string{"params"}}}
+	p := mcp.Principal{TokenID: "tok_1", Name: "analyst"}
+	// The outer request is the agent's: no session, so the Gate marked it anonymous.
+	ctx := context.Background()
+
+	res, err := run(ctx, p, echo, json.RawMessage(`{"id":"a/b","limit":5,"params":{"day":"2026-01-01"}}`))
+	if err != nil || res.IsError {
+		t.Fatalf("result = %+v, %v", res, err)
+	}
+	var got seen
+	if err := json.Unmarshal([]byte(res.Text), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := seen{ID: "a/b", Query: "limit=5", Body: `{"params":{"day":"2026-01-01"}}`, Operator: "mcp:analyst", ContentType: "application/json"}
+	if got != want {
+		t.Errorf("the route saw %+v; want %+v", got, want)
+	}
+
+	get := mcp.Tool{Name: "get", Group: mcp.GroupRuns, Description: "Get.",
+		Input: &mcp.Schema{Type: "object", Required: []string{"id"}, Properties: map[string]*mcp.Schema{"id": {Type: "string"}}},
+		Route: mcp.Route{Method: "GET", Path: "/test/{id}"}}
+	res, err = run(ctx, p, get, json.RawMessage(`{"id":"missing"}`))
+	if err != nil || !res.IsError || res.Text != `{"error":"not_found"}` {
+		t.Errorf("a 404 of the route: %+v, %v; want its body as an error result", res, err)
+	}
+
+	// A tool whose route is not in the mux reaches nothing, least of all the
+	// catch-all: it is the server's error, not an answer.
+	gone := get
+	gone.Route.Path = "/removed/{id}"
+	if res, err := run(ctx, p, gone, json.RawMessage(`{"id":"x"}`)); err == nil {
+		t.Errorf("a route that is not registered answered %+v", res)
+	}
+}
+
+// EVERY TOOL NAMES A ROUTE THE ENGINE HAS. Registrar checks it (and panics),
+// so renaming a route without its tool fails here, not in an agent's hands.
+func TestMCPEveryToolNamesARegisteredRoute(t *testing.T) {
+	file := "name: brevis\ntools:\n"
+	for _, g := range mcp.Groups {
+		if g != mcp.GroupSQLWrite {
+			file += "  " + string(g) + ": true\n"
+		}
+	}
+	mux := http.NewServeMux()
+	listUI().WithMCP(mcpConfig(t, file), mcpTokens{}).Registrar(mux)
+	tools := api.MCPStaticTools()
+	if len(tools) == 0 {
+		t.Fatal("no tool is registered")
+	}
+	if err := api.MCPRoutesRegistered(mux, tools); err != nil {
+		t.Error(err)
+	}
+	renamed := tools[0]
+	renamed.Route.Path = "/api/pipelines"
+	if err := api.MCPRoutesRegistered(mux, []mcp.Tool{renamed}); err == nil ||
+		!strings.Contains(err.Error(), renamed.Name) || !strings.Contains(err.Error(), "GET /api/pipelines") {
+		t.Errorf("a tool whose route is gone: %v; want the tool and the route named", err)
 	}
 }

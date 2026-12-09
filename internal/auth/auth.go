@@ -529,6 +529,17 @@ func OperatorOf(ctx context.Context) string {
 	return u
 }
 
+// ActingAs is the context of a request the engine makes to its own routes for
+// a caller that has no session and was authenticated another way (an MCP
+// token, checked by its handler): who is the operator the routes and the audit
+// trail see. The request is nobody's anonymous visit, whatever the outer one
+// was, and it has no session to re-check.
+func ActingAs(ctx context.Context, who string) context.Context {
+	ctx = context.WithValue(ctx, key{}, who)
+	ctx = context.WithValue(ctx, anonymousKey{}, false)
+	return context.WithValue(ctx, recheckKey{}, nil)
+}
+
 // WithRecheck and WithClient install what the Gate does, for a test that
 // serves a handler without it.
 func WithRecheck(ctx context.Context, f func() bool) context.Context {
