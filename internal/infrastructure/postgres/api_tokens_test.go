@@ -363,3 +363,109 @@ func TestLivePodsCountsTheRecentlyScrapedReplicasOfEachService(t *testing.T) {
 		t.Errorf("live pods = %v", pods)
 	}
 }
+
+// AN MCP TOKEN IS THE ENGINE'S OWN: it names no service and no tenant, and
+// what it carries instead is the groups of tools it may call.
+func TestAnMCPTokenKeepsItsScopes(t *testing.T) {
+	ctx := context.Background()
+	repo := postgres.NewAPITokenRepo(apiTokensDB(t))
+	tok, secret, err := repo.CreateMCP(ctx, "analyst", []string{"runs", "workflows"}, "costa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tok.Kind != "mcp" || tok.Owner != "engine" || tok.Tenant != "" || strings.Join(tok.Scopes, ",") != "runs,workflows" {
+		t.Errorf("created = %+v; want an mcp token of the engine with its two scopes", tok)
+	}
+	list, err := repo.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || strings.Join(list[0].Scopes, ",") != "runs,workflows" {
+		t.Errorf("listed = %+v; want the scopes back", list)
+	}
+	_, hashes, err := repo.Active(ctx, "mcp", "engine")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hashes) != 1 || hashes[0].ID != tok.ID || hashes[0].Hash != sha256.Sum256([]byte(secret)) {
+		t.Errorf("active = %+v; want the one token with sha256(secret)", hashes)
+	}
+}
+
+// A GATEWAY'S TOKEN HAS NO SCOPES, and it lists as an empty set rather than
+// a null the console would have to guard against.
+func TestATokenOfAServiceListsNoScopes(t *testing.T) {
+	ctx := context.Background()
+	repo := postgres.NewAPITokenRepo(apiTokensDB(t))
+	tok, _, err := repo.Create(ctx, "ci", "gateway", "intake", "", "costa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tok.Scopes == nil || len(tok.Scopes) != 0 {
+		t.Errorf("scopes = %#v; want empty and not nil", tok.Scopes)
+	}
+}
+
+// THE DATABASE HOLDS THE RULE, not only the handler: scopes are an mcp token's
+// and an mcp token is the engine's, whoever writes the row.
+func TestTheDatabaseRefusesScopesOnTheWrongToken(t *testing.T) {
+	ctx := context.Background()
+	pool := apiTokensDB(t)
+	for name, c := range map[string]struct {
+		kind, owner, tenant, scopes string
+	}{
+		"an mcp token with no scope":      {"mcp", "engine", "", "{}"},
+		"a gateway token with a scope":    {"gateway", "intake", "", "{runs}"},
+		"an mcp token of a service":       {"mcp", "intake", "", "{runs}"},
+		"an mcp token with a tenant":      {"mcp", "engine", "acme", "{runs}"},
+		"a kind the engine does not know": {"other", "engine", "", "{}"},
+	} {
+		_, err := pool.Exec(ctx, `
+			INSERT INTO api_tokens (id, name, kind, owner, tenant, prefix, hash, scopes)
+			VALUES (gen_random_uuid()::text, 'n', $1, $2, $3, 'brv_x', sha256(gen_random_uuid()::text::bytea), $4::text[])`,
+			c.kind, c.owner, c.tenant, c.scopes)
+		if err == nil {
+			t.Errorf("%s was stored", name)
+		}
+	}
+}
+
+// THE EVENT SAYS WHAT THE TOKEN MAY DO: an operator reading the log sees that
+// a token able to trigger was made, without opening the token.
+func TestCreatingAnMCPTokenRecordsItsScopes(t *testing.T) {
+	ctx := context.Background()
+	pool := apiTokensDB(t)
+	if _, err := pool.Exec(ctx, `DELETE FROM events WHERE kind LIKE 'token.%'`); err != nil {
+		t.Fatal(err)
+	}
+	tok, secret, err := postgres.NewAPITokenRepo(pool).CreateMCP(ctx, "operator", []string{"runs", "trigger"}, "costa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var detail string
+	if err := pool.QueryRow(ctx, `SELECT detail::text FROM events WHERE kind = 'token.created' AND subject = $1`, tok.ID).Scan(&detail); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(detail, `"trigger"`) || !strings.Contains(detail, `"runs"`) || strings.Contains(detail, secret) {
+		t.Errorf("detail = %s; want the scopes and never the secret", detail)
+	}
+}
+
+// THE ENGINE IS NOT A SERVICE THE FORM OFFERS: an mcp token's owner is in
+// neither list, where it would be a gateway or an API nobody deployed.
+func TestTheTargetsLeaveTheEngineOut(t *testing.T) {
+	ctx := context.Background()
+	repo := postgres.NewAPITokenRepo(apiTokensDB(t))
+	if _, _, err := repo.CreateMCP(ctx, "analyst", []string{"runs"}, "costa"); err != nil {
+		t.Fatal(err)
+	}
+	gw, ep, _, err := repo.Targets(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range append(gw, ep...) {
+		if o == "engine" {
+			t.Errorf("gateways %v, endpoints %v; the engine is listed as a service", gw, ep)
+		}
+	}
+}

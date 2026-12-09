@@ -29,9 +29,12 @@ func NewAPITokenRepo(p *Pool) *APITokenRepo { return &APITokenRepo{pool: p} }
 // APIToken is a token as the console lists it; never its secret or its hash.
 type APIToken struct {
 	ID, Name, Kind, Owner, Tenant, Prefix string
-	CreatedAt                             time.Time
-	RotatedAt, RevokedAt, LastUsedAt      *time.Time
-	PreviousUntil                         *time.Time
+	// Scopes are the groups of MCP tools an mcp token may call; empty, never
+	// nil, for a gateway's or an API's.
+	Scopes                           []string
+	CreatedAt                        time.Time
+	RotatedAt, RevokedAt, LastUsedAt *time.Time
+	PreviousUntil                    *time.Time
 }
 
 // TokenHash is what a replica checks a bearer against.
@@ -49,15 +52,18 @@ type TokenSync struct {
 }
 
 // #nosec G101 -- column names, not a credential
-const tokenColumns = `id, name, kind, owner, tenant, prefix, created_at, rotated_at, revoked_at, last_used_at,
+const tokenColumns = `id, name, kind, owner, tenant, prefix, scopes, created_at, rotated_at, revoked_at, last_used_at,
 	CASE WHEN previous_until > now() THEN previous_until END`
 
 type scanner interface{ Scan(...any) error }
 
 func scanToken(r scanner) (APIToken, error) {
 	var t APIToken
-	err := r.Scan(&t.ID, &t.Name, &t.Kind, &t.Owner, &t.Tenant, &t.Prefix, &t.CreatedAt,
+	err := r.Scan(&t.ID, &t.Name, &t.Kind, &t.Owner, &t.Tenant, &t.Prefix, &t.Scopes, &t.CreatedAt,
 		&t.RotatedAt, &t.RevokedAt, &t.LastUsedAt, &t.PreviousUntil)
+	if t.Scopes == nil {
+		t.Scopes = []string{}
+	}
 	return t, err
 }
 
@@ -87,8 +93,28 @@ func newSecret() (string, []byte, error) {
 	return secret, h[:], nil
 }
 
-// Create makes a token and returns its secret, which is not kept.
+// MCPKind and MCPOwner are an mcp token's kind and owner. It is the engine's
+// own, so it names no service: the owner is a constant, and the tenant empty.
+const (
+	MCPKind  = "mcp"
+	MCPOwner = "engine"
+)
+
+// Create makes a gateway's or an API's token and returns its secret, which is
+// not kept.
 func (r *APITokenRepo) Create(ctx context.Context, name, kind, owner, tenant, actor string) (APIToken, string, error) {
+	return r.create(ctx, name, kind, owner, tenant, []string{}, actor)
+}
+
+// CreateMCP makes a token the engine's MCP endpoint accepts, holding the
+// groups of tools it may call, and returns its secret, which is not kept.
+// Which scopes exist is the caller's to check; that there is at least one is
+// also the table's.
+func (r *APITokenRepo) CreateMCP(ctx context.Context, name string, scopes []string, actor string) (APIToken, string, error) {
+	return r.create(ctx, name, MCPKind, MCPOwner, "", scopes, actor)
+}
+
+func (r *APITokenRepo) create(ctx context.Context, name, kind, owner, tenant string, scopes []string, actor string) (APIToken, string, error) {
 	id, err := randomString(16)
 	if err != nil {
 		return APIToken{}, "", err
@@ -103,9 +129,9 @@ func (r *APITokenRepo) Create(ctx context.Context, name, kind, owner, tenant, ac
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	tok, err := scanToken(tx.QueryRow(ctx, `
-		INSERT INTO api_tokens (id, name, kind, owner, tenant, prefix, hash)
-		VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+tokenColumns,
-		"tok_"+id, name, kind, owner, tenant, secret[:12], hash))
+		INSERT INTO api_tokens (id, name, kind, owner, tenant, prefix, hash, scopes)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING `+tokenColumns,
+		"tok_"+id, name, kind, owner, tenant, secret[:12], hash, scopes))
 	if err != nil {
 		return APIToken{}, "", err
 	}
@@ -185,9 +211,14 @@ func (r *APITokenRepo) Revoke(ctx context.Context, id, actor string) error {
 	return tx.Commit(ctx)
 }
 
-// tokenDetail is names only: never a secret, a prefix or a hash.
+// tokenDetail is names only: never a secret, a prefix or a hash. An mcp
+// token's scopes are part of what it is, so the log says what it may do.
 func tokenDetail(t APIToken) map[string]any {
-	return map[string]any{"name": t.Name, "kind": t.Kind, "owner": t.Owner}
+	d := map[string]any{"name": t.Name, "kind": t.Kind, "owner": t.Owner}
+	if len(t.Scopes) > 0 {
+		d["scopes"] = t.Scopes
+	}
+	return d
 }
 
 // List is every token, the newest first, revoked ones included.
@@ -327,7 +358,7 @@ func (r *APITokenRepo) LivePods(ctx context.Context, within time.Duration) (map[
 func (r *APITokenRepo) Targets(ctx context.Context) (gateway, endpoints, tenants []string, err error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT kind, owner FROM metric_sources WHERE kind IN ('gateway', 'endpoints')
-		UNION SELECT kind, owner FROM api_tokens
+		UNION SELECT kind, owner FROM api_tokens WHERE kind IN ('gateway', 'endpoints')
 		ORDER BY 1, 2`)
 	if err != nil {
 		return nil, nil, nil, err
