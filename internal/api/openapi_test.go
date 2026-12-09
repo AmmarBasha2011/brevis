@@ -16,6 +16,7 @@ import (
 
 	"brevis.sh/brevis/internal/domain/catalog"
 	"brevis.sh/brevis/internal/infrastructure/postgres"
+	"brevis.sh/brevis/internal/mcp"
 )
 
 // notAPI are the routes that serve the console itself, not data: the SPA,
@@ -168,5 +169,34 @@ func TestTheDocumentDegradesInsteadOfFailing(t *testing.T) {
 	}
 	if _, ok := paths["/v1/orders"]; !ok {
 		t.Error("the endpoints that could be read are missing")
+	}
+}
+
+// ONE VOCABULARY: the scopes the document lists are the groups the engine
+// has, in their order. A group added to one and not the other is a token the
+// console can make and no generated client can ask for.
+func TestTheSpecListsEveryTokenScope(t *testing.T) {
+	raw, err := os.ReadFile("openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Components struct {
+			Schemas struct {
+				TokenScope struct {
+					Enum []string `yaml:"enum"`
+				} `yaml:"TokenScope"`
+			} `yaml:"schemas"`
+		} `yaml:"components"`
+	}
+	if err := yaml.Unmarshal(raw, &spec); err != nil {
+		t.Fatal(err)
+	}
+	var groups []string
+	for _, g := range mcp.Groups {
+		groups = append(groups, string(g))
+	}
+	if got := spec.Components.Schemas.TokenScope.Enum; strings.Join(got, ",") != strings.Join(groups, ",") {
+		t.Errorf("TokenScope = %v; the groups are %v", got, groups)
 	}
 }

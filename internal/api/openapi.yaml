@@ -30,7 +30,7 @@ tags:
   - {name: ingest, description: "Loads and gateway streams, as the console reads them"}
   - {name: metrics}
   - {name: sql, description: The console's SQL preview}
-  - {name: tokens, description: Tokens for gateways and SQL APIs}
+  - {name: tokens, description: "Tokens for gateways, SQL APIs and the engine's MCP endpoint"}
   - {name: events}
   - {name: health}
 paths:
@@ -851,12 +851,17 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [name, kind, owner]
+              required: [name, kind]
               properties:
                 name: {type: string, minLength: 1, maxLength: 80}
-                kind: {type: string, enum: [gateway, endpoints]}
-                owner: {type: string, maxLength: 128, description: The gateway's or SQL API's name}
-                tenant: {type: string, description: "Empty for a gateway; required for endpoints"}
+                kind: {type: string, enum: [gateway, endpoints, mcp]}
+                owner: {type: string, maxLength: 128, description: "The gateway's or SQL API's name; absent for mcp, which is the engine's own"}
+                tenant: {type: string, description: "Empty for a gateway and for mcp; required for endpoints"}
+                scopes:
+                  type: array
+                  uniqueItems: true
+                  description: "For mcp only, and at least one: the groups of MCP tools the token may call. sql_write needs sql."
+                  items: {$ref: "#/components/schemas/TokenScope"}
       responses:
         "201": {$ref: "#/components/responses/TokenSecret"}
         "400": {$ref: "#/components/responses/Error"}
@@ -980,15 +985,19 @@ components:
       properties:
         id: {type: string}
         name: {type: string}
-        kind: {type: string, enum: [gateway, endpoints]}
-        owner: {type: string}
+        kind: {type: string, enum: [gateway, endpoints, mcp]}
+        owner: {type: string, description: "`engine` for an mcp token"}
         tenant: {type: string}
         prefix: {type: string}
+        scopes: {type: array, description: Empty for every kind but mcp, items: {$ref: "#/components/schemas/TokenScope"}}
         createdAt: {type: string, format: date-time}
         rotatedAt: {type: string, format: date-time}
         revokedAt: {type: string, format: date-time}
         lastUsedAt: {type: string, format: date-time}
         previousUntil: {type: string, format: date-time}
+    TokenScope:
+      type: string
+      enum: [workflows, runs, catalog, streams, endpoints, sql, sql_write, trigger, schedule, ingest]
     Snapshot:
       type: object
       properties:

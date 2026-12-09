@@ -54,6 +54,12 @@ func (f *tokensFake) Create(_ context.Context, name, kind, owner, tenant, actor 
 	f.tokens = append(f.tokens, t)
 	return t, "brv_THE-SECRET", nil
 }
+func (f *tokensFake) CreateMCP(_ context.Context, name string, scopes []string, actor string) (postgres.APIToken, string, error) {
+	f.created = append(f.created, strings.Join([]string{name, "mcp", strings.Join(scopes, "+"), actor}, "|"))
+	t := postgres.APIToken{ID: "tok_1", Name: name, Kind: "mcp", Owner: "engine", Prefix: "brv_abcdefgh", Scopes: scopes}
+	f.tokens = append(f.tokens, t)
+	return t, "brv_THE-SECRET", nil
+}
 func (f *tokensFake) Rotate(_ context.Context, id string, grace time.Duration, _ string) (postgres.APIToken, string, error) {
 	f.grace = grace
 	if f.rotated != nil {
@@ -335,5 +341,75 @@ func TestAServiceWithMoreLivePodsThanFreshSyncsIsFlagged(t *testing.T) {
 	}
 	if strings.Join(got, ",") != "gateway/intake=1,gateway/quiet=1" {
 		t.Errorf("silent = %v (%s)", got, raw)
+	}
+}
+
+// AN MCP TOKEN NAMES ITS SCOPES AND NOTHING ELSE: it is the engine's own, so
+// the request carries no service and no tenant, and the list says what the
+// token may do.
+func TestCreatingAnMCPTokenStoresItsScopes(t *testing.T) {
+	f := &tokensFake{}
+	code, body, _ := tokensCall(t, f, "ana", "POST", "/api/tokens", `{"name":"analyst","kind":"mcp","scopes":["sql","runs"]}`)
+	if code != http.StatusCreated || body["secret"] != "brv_THE-SECRET" {
+		t.Fatalf("create = %d %v", code, body)
+	}
+	if len(f.created) != 1 || f.created[0] != "analyst|mcp|runs+sql|ana" {
+		t.Errorf("created = %v; want the scopes in the groups' order", f.created)
+	}
+	tok := body["token"].(map[string]any)
+	if got := tok["scopes"].([]any); len(got) != 2 || got[0] != "runs" || got[1] != "sql" || tok["owner"] != "engine" {
+		t.Errorf("token = %v", tok)
+	}
+	_, list, _ := tokensCall(t, f, "ana", "GET", "/api/tokens", "")
+	if got := list["tokens"].([]any)[0].(map[string]any)["scopes"].([]any); len(got) != 2 {
+		t.Errorf("listed scopes = %v", got)
+	}
+}
+
+// A token of a service lists no scopes, as an empty array and never a null.
+func TestATokenOfAServiceListsAnEmptyScopeArray(t *testing.T) {
+	_, _, raw := tokensCall(t, &tokensFake{tokens: []postgres.APIToken{{ID: "tok_1", Kind: "gateway", Owner: "intake"}}}, "ana", "GET", "/api/tokens", "")
+	if !strings.Contains(raw, `"scopes":[]`) {
+		t.Errorf("list = %s; want an empty scopes array", raw)
+	}
+}
+
+// WHAT AN MCP TOKEN MAY NOT BE: without a scope, with one nobody declared,
+// writing through SQL without reading through it, or bound to a service or a
+// tenant. And a service's token has no scopes to carry.
+func TestAnInvalidMCPTokenRequestIsRefusedWithACode(t *testing.T) {
+	for name, body := range map[string]string{
+		"no scopes":            `{"name":"a","kind":"mcp"}`,
+		"empty scopes":         `{"name":"a","kind":"mcp","scopes":[]}`,
+		"unknown scope":        `{"name":"a","kind":"mcp","scopes":["runs","tokens"]}`,
+		"scope twice":          `{"name":"a","kind":"mcp","scopes":["runs","runs"]}`,
+		"sql_write without it": `{"name":"a","kind":"mcp","scopes":["sql_write"]}`,
+		"with an owner":        `{"name":"a","kind":"mcp","owner":"intake","scopes":["runs"]}`,
+		"with a tenant":        `{"name":"a","kind":"mcp","tenant":"acme","scopes":["runs"]}`,
+		"empty name":           `{"name":" ","kind":"mcp","scopes":["runs"]}`,
+		"scopes on a gateway":  `{"name":"a","kind":"gateway","owner":"intake","scopes":["runs"]}`,
+		"scopes on endpoints":  `{"name":"a","kind":"endpoints","owner":"metrics-api","tenant":"acme","scopes":["runs"]}`,
+	} {
+		f := &tokensFake{}
+		code, got, _ := tokensCall(t, f, "ana", "POST", "/api/tokens", body)
+		if code != http.StatusBadRequest || got["error"] != "token_invalid" || len(f.created) != 0 {
+			t.Errorf("%s = %d %v (created %v)", name, code, got, f.created)
+		}
+	}
+}
+
+// NO SERVICE FETCHES THE ENGINE'S OWN TOKENS: the sync refuses the kind before
+// it reads a credential, so a gateway's bearer cannot list them.
+func TestTheServiceSyncRefusesTheMCPKind(t *testing.T) {
+	ui := api.NewUI(nil, nil, nil, nil, nil, nil, branding.Default(), slog.New(slog.DiscardHandler)).
+		WithTokens(&tokensFake{hashes: []postgres.TokenHash{{ID: "tok_1"}}}).WithInternalToken("shared-secret")
+	mux := http.NewServeMux()
+	ui.Registrar(mux)
+	r := httptest.NewRequest("POST", "/api/internal/tokens", strings.NewReader(`{"kind":"mcp","owner":"engine","instance":"a","have":""}`))
+	r.Header.Set("Authorization", "Bearer shared-secret")
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, r)
+	if rec.Code != http.StatusBadRequest || strings.Contains(rec.Body.String(), "tok_1") {
+		t.Errorf("sync of kind mcp = %d %s; want a refusal and no token", rec.Code, rec.Body.String())
 	}
 }
