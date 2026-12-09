@@ -1,0 +1,177 @@
+# MCP: the engine as tools for an agent
+
+The engine serves the [Model Context Protocol](https://modelcontextprotocol.io)
+on `POST /mcp`, so an agent (Claude Code, Cursor, anything that speaks MCP over
+HTTP) reads Brevis the way the console does. It is a thin layer: **every tool
+is one of the engine's own routes**, called in-process as the operator
+`mcp:<token name>`. There is no second implementation of anything, and nothing
+the console cannot do.
+
+It is off until you turn it on, and each of three switches must agree before
+an agent reaches a tool:
+
+1. the engine has `BREVIS_MCP_FILE`, and the file turns the tool's **group** on;
+2. the caller presents an **mcp token** minted in the console;
+3. that token carries the group as one of its **scopes**.
+
+**What exists today.** The protocol, the tokens, the file, the response
+ceiling, the audit trail, and one tool: `list_workflows` (group `workflows`).
+The other groups are accepted by the file and by a token, and have no tools
+yet; turning one on is harmless and offers nothing.
+
+## Turn it on
+
+Write the file:
+
+```yaml
+# mcp.yml
+name: brevis            # required: the server's name, as a client shows it
+
+instructions: |         # optional: told to the agent when it connects
+  Prefer a declared endpoint over ad-hoc SQL.
+
+tools:                  # a group that is absent is off
+  workflows: true       # read workflows
+  runs: true            # read runs and their logs
+  catalog: true         # read the catalog
+  streams: true         # read gateway streams
+  endpoints: false      # call endpoints; needs BREVIS_ENDPOINTS_URLS
+  sql: false            # run read-only SQL; needs BREVIS_SQL_SERVE_URL
+  sql_write: false      # run SQL that writes; needs sql
+  trigger: false        # trigger and cancel runs
+  schedule: false       # pause and resume workflows
+  ingest: false         # send events to streams
+
+limits:
+  max_response_bytes: 256KiB   # bytes, KiB or MiB; from 16KiB to 1MiB
+```
+
+and point the process that serves the console at it:
+
+```bash
+BREVIS_MCP_FILE=/etc/brevis/mcp.yml brevis serve
+```
+
+The file is read **once, at start**: change it and restart. It is read
+strictly, and **a file that is wrong stops the engine** with a message that
+names the key (`mcp.yml: tools.sqll: unknown group; ...`): a typo in a switch
+must read neither as off nor as on. The same goes for a group that cannot work
+here: `sql: true` without `BREVIS_SQL_SERVE_URL`, `endpoints: true` without
+`BREVIS_ENDPOINTS_URLS`, `sql_write: true` without `sql: true`.
+
+Without `BREVIS_MCP_FILE` there is no MCP: `/mcp` answers 404.
+
+## Mint a token
+
+In the console, **Tokens → New token → MCP**: a name and at least one scope.
+The scopes are the ten group names above. `sql_write` needs `sql` (a write
+nobody could look at first is refused). The secret is shown once.
+
+An mcp token is rotated and revoked on the same page as a gateway's or an
+API's. The engine reads the list of live tokens every 30 seconds; a token
+minted a moment ago works within a couple of seconds (an unknown bearer makes
+the engine look again, at most once every 2 seconds), and **a revoked one stops
+working within 30 seconds**.
+
+A console session is not an mcp token, and an mcp token opens nothing but
+`/mcp`.
+
+## Connect a client
+
+The transport is plain HTTP: one `POST /mcp` per JSON-RPC 2.0 message, with
+`Authorization: Bearer <token>`, answered with one JSON body. There is no
+session, no server-sent stream and no OAuth flow, so a client must be told the
+header. Keep the token in a variable; do not write it in a file you commit.
+
+```bash
+export BREVIS_URL=https://brevis.example.com
+export BREVIS_MCP_TOKEN=...   # from the console, shown once
+
+curl -s "$BREVIS_URL/mcp" \
+  -H "Authorization: Bearer $BREVIS_MCP_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+
+curl -s "$BREVIS_URL/mcp" \
+  -H "Authorization: Bearer $BREVIS_MCP_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/call",
+       "params":{"name":"list_workflows","arguments":{"state":"failing"}}}'
+```
+
+Claude Code:
+
+```bash
+claude mcp add --transport http brevis "$BREVIS_URL/mcp" \
+  --header "Authorization: Bearer $BREVIS_MCP_TOKEN"
+```
+
+Any other client: its "HTTP" (or "streamable HTTP") server type, the URL
+`<console>/mcp`, and the same header.
+
+The methods are `initialize`, `ping`, `tools/list` and `tools/call`; a
+notification is answered `202` with no body. The protocol versions spoken are
+`2025-06-18`, `2025-03-26` and `2024-11-05`.
+
+`tools/list` shows **only the tools this token can call**: a tool whose group
+is off, or is not one of the token's scopes, is not listed and answers as a
+tool that does not exist.
+
+## What a tool answers
+
+The JSON the console's own screen receives, as text: the same fields, and
+message keys rather than sentences, because the server has no language
+([`../CLAUDE.md`](../CLAUDE.md)).
+
+**No answer goes over `limits.max_response_bytes`.** A list that would is cut
+from the end and says so: `"truncated": true` and `"truncatedRows": <n>` beside
+the rows that fit. Ask for the next page or narrow the filter. An answer that
+is not a list, or that does not fit even empty, becomes
+`{"error":"response_too_large","bytes":<n>,"maxBytes":<n>}` with `isError`.
+
+## Errors
+
+| what happened | the answer |
+|---|---|
+| no `BREVIS_MCP_FILE` | `404` |
+| a browser on another origin | `403` (`/mcp` is for agents, not for a page) |
+| no bearer, or one that is not a live mcp token | `401`, `WWW-Authenticate: Bearer` |
+| the engine cannot read its token list (the database is away) | `503` |
+| a method other than `POST` | `405` |
+| a body over 1 MiB | `413` |
+| not JSON / not JSON-RPC 2.0 | JSON-RPC `-32700` / `-32600` |
+| an unknown method | `-32601` |
+| an unknown tool, one this token cannot reach, or arguments the tool's schema refuses | `-32602` |
+| the engine failed before reaching the tool | `-32603` |
+| the tool's own route refused (a 4xx or 5xx of the API) | a result with `isError: true` and the route's JSON |
+
+The HTTP codes come with the API's usual `{"error": "<code>"}` body.
+
+## What is recorded
+
+**Every `tools/call` is one log line**, `mcp call`, with the token's id and
+name, the tool, its group, the outcome (`ok`, `refused` or `error`), the
+milliseconds it took, and the **names** of the arguments. Values are not
+logged, except those a tool declares as its audit trail (none today; a SQL
+tool's statement will be one). A failure is logged at error level with its
+cause.
+
+**A call is made as the token, not as a person**: the engine's route runs as
+the operator `mcp:<token name>`, so whatever that route records about who
+asked names the token.
+
+**Requests are counted by token** on the engine's `/metrics`, in the series a
+gateway uses: `brevis_token_requests_total{token,outcome}` and
+`brevis_token_request_seconds{token}`. The label is the token's id, or
+`unknown` for a bearer that is no token; it never carries what somebody sent.
+
+## Outside Kubernetes
+
+Everything above works with any way of running the engine. One thing does
+not: **the traffic chart on an mcp token's page**. The console draws it from
+the scheduler's collector, which finds what to scrape among the annotated pods
+of its own namespace ([`OBSERVABILITY.md`](OBSERVABILITY.md)); the Helm chart
+annotates the API pod (`brevis.sh/metrics-kind: engine`). With `docker
+compose`, a bare binary, or a chart of your own without that annotation, the
+token works, the log lines and the `/metrics` series are there, and the page
+shows no requests.

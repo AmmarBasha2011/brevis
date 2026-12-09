@@ -39,6 +39,7 @@ and [`sdk/README.md`](../sdk/README.md); the version-by-version history is
 | [`CATALOG.md`](CATALOG.md) | `/data` in the console: what it lists, and how "late" is read from each writer's schedule |
 | [`COMMANDS.md`](COMMANDS.md) | the command-line reference |
 | [`OBSERVABILITY.md`](OBSERVABILITY.md) | the metrics both processes emit, and what is deliberately absent |
+| [`MCP.md`](MCP.md) | `/mcp`: the engine as tools for an agent, switched on by a file and a scoped token |
 
 ## What is not here, and why
 
