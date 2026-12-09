@@ -32,6 +32,7 @@ import (
 	"brevis.sh/brevis/internal/infrastructure/endpointcall"
 	"brevis.sh/brevis/internal/infrastructure/postgres"
 	"brevis.sh/brevis/internal/infrastructure/sqlserve"
+	"brevis.sh/brevis/internal/mcp"
 	"brevis.sh/brevis/internal/metrics"
 	"brevis.sh/brevis/internal/updates"
 	"brevis.sh/brevis/web/assets"
@@ -162,6 +163,11 @@ type UI struct {
 	// POST /api/internal/publish off.
 	publishers Publishers
 	failing    FailingReader
+
+	// mcpConfig is mcp.yml and mcpTokens tells an mcp token from a stranger;
+	// nil keeps /mcp answering 404 (mcp_api.go).
+	mcpConfig *mcp.Config
+	mcpTokens MCPAuth
 
 	// attention is the Catalog badge's count, kept for attentionTTL: the
 	// catalog is read whole to count it, and every page draws the badge.
@@ -340,6 +346,7 @@ func (u *UI) Registrar(mux *http.ServeMux) {
 
 	// Everything Brevis serves, as one OpenAPI document; see openapi.go.
 	mux.HandleFunc("GET /api/openapi.json", u.apiOpenAPI)
+	u.registerMCP(mux)
 
 	// The JSON the graph fetches.
 	mux.HandleFunc("GET /api/workflows/{slug}/graph", u.workflowGraph)

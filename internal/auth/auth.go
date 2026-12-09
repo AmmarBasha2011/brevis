@@ -281,6 +281,11 @@ func free(path string) bool {
 	// same bearer: the handler is the whole check, as above.
 	case "/api/internal/tokens", "/api/internal/publish":
 		return true
+	// An agent has no session either: /mcp checks its own bearer, a console
+	// token of kind mcp, and answers 401 without one and 404 while no mcp.yml
+	// is loaded (internal/api, mcp_api.go). The handler is the whole check.
+	case "/mcp":
+		return true
 	}
 	// /static/ is the build's hashed JS and CSS: a bundle holds no secret (it
 	// is published with the source), and the shell above cannot run without
