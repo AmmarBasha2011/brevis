@@ -32,6 +32,23 @@ function Field({ id, label, children }: { id: string; label: string; children: R
   );
 }
 
+// Whether this engine serves /mcp and with which tool groups (mcp.yml): an mcp token is listed and minted here
+// whatever the answer, so the page says it. The groups are the server's ids, the same the scopes are written in.
+function McpStatus({ mcp }: { mcp: TokensList["mcp"] }) {
+  const { t } = useT();
+  return (
+    <div role="group" aria-label={t("tokens.kind.mcp")} className="mb-4 flex max-w-3xl flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px]">
+      <span className={`inline-block h-2 w-2 translate-y-[-1px] rounded-full ${mcp.enabled ? "bg-state-success" : "bg-muted/50"}`} aria-hidden="true" />
+      <span className="text-ink">{mcp.enabled ? t("tokens.mcp.on", { name: mcp.name }) : t("tokens.mcp.off")}</span>
+      {mcp.enabled && (
+        <span className="text-muted">
+          {t("tokens.mcp.groups")}: <span className="font-mono text-[12px] text-ink">{mcp.groups.length > 0 ? mcp.groups.join(", ") : "—"}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
 // The kind and the scopes live in the page, which needs them to know whether Create may be pressed (its button
 // is in the dialog's foot).
 function CreateForm({ list, kind, onKind, scopes, onScopes, onSubmit }: { list: TokensList; kind: TokenKind; onKind: (k: TokenKind) => void; scopes: Scope[]; onScopes: (s: Scope[]) => void; onSubmit: (b: NewToken) => void }) {
@@ -70,12 +87,17 @@ function CreateForm({ list, kind, onKind, scopes, onScopes, onSubmit }: { list: 
       {kind === "mcp" ? (
         <fieldset className="mb-3">
           <legend className="mb-1 block text-[0.78rem] text-muted">{t("tokens.field.scopes")}</legend>
+          {!list.mcp.enabled && <p role="note" className="mb-2 text-[0.82rem] text-ink">{t("tokens.mcp.off")}</p>}
           <div className="flex flex-col gap-1.5">
             {SCOPES.map((s) => (
               <label key={s} className="flex items-baseline gap-2 text-[0.82rem] text-ink">
                 <input type="checkbox" className="translate-y-[1px] accent-ink" checked={scopes.includes(s)} onChange={(e) => toggle(s, e.target.checked)} />
                 <span className="font-mono text-[12px]">{s}</span>
-                <span className="text-muted">{t(`tokens.scope.${s}`)}</span>
+                <span className="text-muted">
+                  {t(`tokens.scope.${s}`)}
+                  {/* A scope whose group mcp.yml keeps off reaches nothing: said here, where the scope is chosen. */}
+                  {list.mcp.enabled && !list.mcp.groups.includes(s) && ` · ${t("tokens.scope.off")}`}
+                </span>
               </label>
             ))}
           </div>
@@ -292,6 +314,7 @@ export default function TokensRoute() {
     <Page>
       <PageHead title={t("tokens.title")} actions={<button type="button" className={buttonClass("primary")} onClick={() => (setKind("gateway"), setScopes([]), open({ is: "create" }))}>{t("tokens.new")}</button>} />
       <p className="mb-4 max-w-3xl text-[13.5px] text-muted">{t("tokens.lead")}</p>
+      {list && <McpStatus mcp={list.mcp} />}
       {(stale.length > 0 || silent.length > 0) && (
         <div role="status" className="mb-4 space-y-1 rounded-card border border-state-queued/40 bg-state-queued/10 px-3 py-2 text-[0.82rem] text-ink">
           {stale.length > 0 && <>

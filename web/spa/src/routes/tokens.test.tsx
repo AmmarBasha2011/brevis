@@ -17,6 +17,7 @@ const token = (over: Partial<TokenView> = {}): TokenView => ({
 const live = { kind: "gateway", owner: "ingest", instance: "gw-1", version: "v1", seenAt: "2026-01-01T00:00:00Z", stale: false };
 const list = (tokens: TokenView[], syncs: TokensList["syncs"] = [live], silent: TokensList["silent"] = []): TokensList => ({
   tokens, syncs, silent, targets: { gateway: ["ingest"], endpoints: ["metrics-api"] }, tenants: ["acme"],
+  mcp: { enabled: true, name: "brevis", groups: ["workflows", "runs", "sql"] },
 });
 
 let tokens: () => TokensList;
@@ -249,5 +250,36 @@ describe("Tokens screen", () => {
     renderApp(<TokensRoute />, { at: "/tokens" });
     const row = (await screen.findByText("agent")).closest("tr")!;
     expect(within(row).getByText("runs, trigger")).toBeTruthy();
+  });
+
+  it("says the MCP server is on, as whom, and with which tool groups", async () => {
+    tokens = () => list([]);
+    renderApp(<TokensRoute />, { at: "/tokens" });
+    const status = await screen.findByRole("group", { name: "[tokens.kind.mcp]" });
+    expect(within(status).getByText("[tokens.mcp.on]")).toBeTruthy();
+    expect(within(status).getByText("workflows, runs, sql")).toBeTruthy();
+  });
+
+  it("marks, where a scope is chosen, the ones whose group this server keeps off", async () => {
+    tokens = () => list([]);
+    renderApp(<TokensRoute />, { at: "/tokens" });
+    fireEvent.click(await screen.findByRole("button", { name: "[tokens.new]" }));
+    fireEvent.change(screen.getByLabelText("[tokens.field.kind]"), { target: { value: "mcp" } });
+    const off = screen.getAllByRole("checkbox").filter((c) => /\[tokens\.scope\.off\]/.test(c.closest("label")!.textContent ?? ""));
+    expect(off.map((c) => c.closest("label")!.textContent!.split("[")[0])).toEqual(["catalog", "streams", "endpoints", "sql_write", "trigger", "schedule", "ingest"]);
+    // Marked, not locked: the file can turn a group on later, and the token would then reach it.
+    expect(off.every((c) => !(c as HTMLInputElement).disabled)).toBe(true);
+  });
+
+  it("says the MCP server is off, on the page and where an mcp token is made", async () => {
+    tokens = () => ({ ...list([]), mcp: { enabled: false, name: "", groups: [] } });
+    renderApp(<TokensRoute />, { at: "/tokens" });
+    const status = await screen.findByRole("group", { name: "[tokens.kind.mcp]" });
+    expect(within(status).getByText("[tokens.mcp.off]")).toBeTruthy();
+    expect(within(status).queryByText(/tokens\.mcp\.groups/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "[tokens.new]" }));
+    fireEvent.change(screen.getByLabelText("[tokens.field.kind]"), { target: { value: "mcp" } });
+    expect(screen.getByRole("note").textContent).toBe("[tokens.mcp.off]");
+    expect(screen.queryByText(/tokens\.scope\.off/)).toBeNull();
   });
 });

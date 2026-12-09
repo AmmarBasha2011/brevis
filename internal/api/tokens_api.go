@@ -229,7 +229,32 @@ func (u *UI) tokensList(w http.ResponseWriter, r *http.Request) {
 		"silent":  silent,
 		"targets": map[string][]string{"gateway": nonNil(gateways), "endpoints": nonNil(endpoints)},
 		"tenants": nonNil(tenants),
+		"mcp":     u.mcpStatus(),
 	})
+}
+
+// mcpStatusView is whether this engine serves /mcp, and which groups of tools
+// its mcp.yml turns on: what the Tokens page shows beside the mcp tokens, so
+// nobody mints one that reaches nothing without being told. Data, not a
+// sentence; the groups are in the order the scopes are listed.
+type mcpStatusView struct {
+	Enabled bool     `json:"enabled"`
+	Name    string   `json:"name"`
+	Groups  []string `json:"groups"`
+}
+
+func (u *UI) mcpStatus() mcpStatusView {
+	v := mcpStatusView{Groups: []string{}}
+	if u.mcpConfig == nil {
+		return v
+	}
+	v.Enabled, v.Name = true, u.mcpConfig.Name
+	for _, g := range mcp.Groups {
+		if u.mcpConfig.On(g) {
+			v.Groups = append(v.Groups, string(g))
+		}
+	}
+	return v
 }
 
 // lastChange is when a token last changed what its service must hold. A grace
