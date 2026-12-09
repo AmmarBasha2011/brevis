@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +21,10 @@ import (
 	"brevis.sh/brevis/internal/infrastructure/postgres"
 )
 
-func listUI() *api.UI {
+func listUI() *api.UI { return listUILogging(slog.New(slog.DiscardHandler)) }
+
+// listUILogging is listUI writing its log where a test can read it.
+func listUILogging(log *slog.Logger) *api.UI {
 	one, every := 0, 0
 	at := time.Date(2026, 10, 15, 4, 0, 0, 0, time.UTC)
 	id := "11111111-0000-0000-0000-000000000001"
@@ -36,7 +40,7 @@ func listUI() *api.UI {
 	defs := mapDefs{one: &one, every: &every, defs: map[string]wf.Workflow{
 		"daily_sales": {Slug: "daily_sales", Nodes: []wf.Node{{ID: "build", Run: "dbt build"}}},
 	}}
-	return api.NewUI(reads, defs, nil, nil, nil, catalogFake{}, branding.Default(), slog.New(slog.DiscardHandler))
+	return api.NewUI(reads, defs, nil, nil, nil, catalogFake{}, branding.Default(), log)
 }
 
 func TestTheWorkflowsListIsFilteredCountedAndPagedOnTheServer(t *testing.T) {
@@ -103,6 +107,20 @@ type toggleFake struct {
 	active bool
 	err    error
 	actor  *string
+	// asked is the state a caller named, when it named one.
+	asked *bool
+}
+
+// SetActive leaves the schedule where it was told to: the state asked is the
+// state answered.
+func (f toggleFake) SetActive(_ context.Context, _ string, active bool, actor string) (bool, error) {
+	if f.actor != nil {
+		*f.actor = actor
+	}
+	if f.asked != nil {
+		*f.asked = active
+	}
+	return active, f.err
 }
 
 func (f toggleFake) Toggle(_ context.Context, _ string, actor string) (bool, error) {
@@ -278,5 +296,38 @@ func TestAnUnknownWorkflowIs404AsJSON(t *testing.T) {
 	rec, body := getJSON(t, ui, "/api/workflows/ghost", nil)
 	if rec.Code != http.StatusNotFound || body["error"] == "" {
 		t.Errorf("%d %v", rec.Code, body)
+	}
+}
+
+// A CALLER THAT CANNOT SEE THE SWITCH SAYS THE STATE IT WANTS. With no body
+// the route inverts, as the console's switch asks; with `active` it leaves
+// the schedule there, so pausing twice pauses once.
+func TestTogglingWithAStateLeavesTheScheduleInIt(t *testing.T) {
+	for _, want := range []bool{false, true} {
+		var asked *bool
+		actor := ""
+		got := new(bool)
+		ui := api.NewUI(nil, nil, nil, toggleFake{active: !want, actor: &actor, asked: got}, nil, nil, branding.Default(), slog.New(slog.DiscardHandler))
+		asked = got
+		for range 2 {
+			rec := post(t, ui, "/api/workflows/daily/toggle", func(r *http.Request) {
+				*r = *httptest.NewRequest(http.MethodPost, r.URL.String(), strings.NewReader(`{"active":`+strconv.FormatBool(want)+`}`)).
+					WithContext(auth.IntoContext(r.Context(), "mcp:analyst"))
+			})
+			var out map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK || out["active"] != want {
+				t.Fatalf("active %v: %d %s", want, rec.Code, rec.Body)
+			}
+		}
+		if *asked != want || actor != "mcp:analyst" {
+			t.Errorf("the schedule was asked %v by %q; want %v by the token", *asked, actor, want)
+		}
+	}
+	ui := api.NewUI(nil, nil, nil, toggleFake{}, nil, nil, branding.Default(), slog.New(slog.DiscardHandler))
+	rec := post(t, ui, "/api/workflows/daily/toggle", func(r *http.Request) {
+		*r = *httptest.NewRequest(http.MethodPost, r.URL.String(), strings.NewReader(`{"active":"no"}`))
+	})
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("a state that is not a boolean: %d %s", rec.Code, rec.Body)
 	}
 }

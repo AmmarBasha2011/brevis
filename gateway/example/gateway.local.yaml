@@ -96,6 +96,27 @@ streams:
       source_key: order_id
       record_ts: placed_at
 
+    #: A tool of the engine's /mcp: an agent with the `ingest` scope sends an
+    #: order here as ingest_events_gateway_orders, and it takes the road of
+    #: any producer's. The gateway serves no MCP; this block only travels in
+    #: the manifest. The schema is what the agent is told and what the engine
+    #: holds an event to before it leaves; with `identity` above, the same
+    #: order sent twice is one row. docs/MCP.md.
+    mcp:
+      description: >-
+        Record one order of the demo shop. It lands in the warehouse table
+        sales.events, keyed by order_id: sending the same order again replaces
+        it. Use it only when asked to record an order.
+      input_schema:
+        type: object
+        required: [order_id, placed_at, sku, quantity, total]
+        properties:
+          order_id: {type: string, maxLength: 64, description: The order's id; the key of the row.}
+          placed_at: {type: string, maxLength: 40, description: "When it was placed, RFC 3339 (2026-10-27T04:00:00Z)."}
+          sku: {type: string, maxLength: 32, description: The product's SKU.}
+          quantity: {type: integer, minimum: 1}
+          total: {type: number, minimum: 0, description: The order's total.}
+
     buffer:
       durability: memory
       flush:

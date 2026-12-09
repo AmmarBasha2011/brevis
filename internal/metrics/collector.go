@@ -159,7 +159,7 @@ func New(cfg Config) *Collector {
 		cfg.Log = slog.Default()
 	}
 	c := &Collector{cfg: cfg, client: cfg.Client, now: cfg.Now, log: cfg.Log, seq: map[Kind]*atomic.Uint64{
-		Gateway: new(atomic.Uint64), Endpoints: new(atomic.Uint64), Tokens: new(atomic.Uint64)}}
+		Gateway: new(atomic.Uint64), Endpoints: new(atomic.Uint64), Tokens: new(atomic.Uint64), Engine: new(atomic.Uint64)}}
 	if c.now == nil {
 		c.now = time.Now
 	}

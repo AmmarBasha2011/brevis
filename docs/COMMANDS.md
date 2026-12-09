@@ -905,6 +905,9 @@ afterwards.
 | `BREVIS_LOG_LEVEL` | `info` | |
 | `BREVIS_SHUTDOWN_TIMEOUT_SECONDS` | `15` | an integer; a non-numeric value is a boot error |
 | `BREVIS_BRAND_FILE` | `brand.yaml` | visual identity; absent = the default |
+| `BREVIS_GATEWAY_URLS` | — | where each gateway accepts events, as `gateway=url` pairs: what the MCP tools of the `ingest` group post to ([`MCP.md`](MCP.md#streams-as-tools)). Never taken from a manifest |
+| `BREVIS_GATEWAY_KEY` | — | the key those gateways accept, sent as the bearer; empty for a gateway with no `listen.auth` |
+| `BREVIS_MCP_FILE` | — | the `mcp.yml` that switches on `POST /mcp` and says which groups of tools it serves ([`MCP.md`](MCP.md)). Unset, `/mcp` is a 404; a file that is wrong is a boot error |
 | `BREVIS_UI_URL` | — | the base of the run's link in an alert |
 | `BREVIS_SLACK_WEBHOOK` | — | where the definitive-failure alert goes. Empty = nobody is told |
 

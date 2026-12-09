@@ -1,0 +1,48 @@
+# The local stack's /mcp once there is a SQL service behind the console: what
+# mcp.yml serves, plus the sql group. `make up` and `make up-data` point
+# BREVIS_MCP_FILE at this file when .env.local exists, because that file is
+# what sets BREVIS_SQL_SERVE_URL, and `sql: true` without it stops the engine.
+
+name: brevis-local
+
+instructions: |
+  This is a local Brevis stack with a demo warehouse. To answer a question
+  about data, find the connection and its tables with sql_tree, read a
+  table's columns with sql_describe, then run one statement with sql_query.
+  Aggregate in SQL and select only the columns you need. Say which workflow
+  wrote a table when it matters; list_destinations has that.
+  When a tool named endpoint_... answers the question, call it instead of
+  writing SQL: it is the prepared, cached answer its owner published.
+  To explain a run, read get_run for its steps and get_run_log for what they
+  printed. To explain a workflow, get_workflow has its YAML.
+  Before trigger_workflow, cancel_run, pause_workflow or resume_workflow, say
+  what you are about to do and to which workflow or run; do not repeat a
+  trigger to check on a run, read get_run.
+
+tools:
+  workflows: true    # read workflows
+  runs: true         # read runs and their logs
+  catalog: true      # read the catalog
+  streams: true      # read gateway streams
+  sql: true          # query through brevis-sql serve, read-only
+  # Writing takes three switches: this one, the sql_write scope on the token,
+  # and the connection named in BREVIS_SQL_SERVE_WRITES. It is on here so the
+  # rule can be tried; the token `make mcp-ask` mints has no sql_write, and a
+  # token without it is kept off a connection that accepts writes, whatever
+  # the statement says. MCP_WRITE=1 mints one that has it.
+  sql_write: true
+  # Read the published endpoints, and call the ones whose YAML has an `mcp:`
+  # block (examples/endpoints/api.yaml): each is a tool, endpoint_<api>_<name>.
+  endpoints: true
+  # Operating: start and cancel runs, pause and resume schedules. On here so
+  # it can be tried, and out of reach of the token `make mcp-ask` mints, which
+  # has neither scope. MCP_OPERATE=1 mints one that has both.
+  trigger: true
+  schedule: true
+  # Send events to the streams whose gateway file has an `mcp:` block
+  # (gateway/example/gateway.local.yaml: orders). MCP_OPERATE=1's token has
+  # the scope; the default token does not.
+  ingest: true
+
+limits:
+  max_response_bytes: 256KiB

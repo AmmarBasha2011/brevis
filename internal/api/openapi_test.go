@@ -16,6 +16,7 @@ import (
 
 	"brevis.sh/brevis/internal/domain/catalog"
 	"brevis.sh/brevis/internal/infrastructure/postgres"
+	"brevis.sh/brevis/internal/mcp"
 )
 
 // notAPI are the routes that serve the console itself, not data: the SPA,
@@ -27,39 +28,11 @@ var notAPI = map[string]bool{"GET /": true, "GET /assets/": true, "GET /app": tr
 // operation there is still registered.
 func TestTheSpecListsEveryRegisteredRoute(t *testing.T) {
 	registered := map[string]bool{}
-	files, _ := filepath.Glob("*.go")
-	fset := token.NewFileSet()
-	route := regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE) (/\S*)$`)
 	wildcard := regexp.MustCompile(`\{(\w+)\.\.\.\}`)
-	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") {
-			continue
+	for _, pattern := range registeredRoutes(t) {
+		if key := wildcard.ReplaceAllString(pattern, "{$1}"); !notAPI[key] {
+			registered[key] = true
 		}
-		file, err := parser.ParseFile(fset, f, nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ast.Inspect(file, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
-			if !ok || len(call.Args) == 0 {
-				return true
-			}
-			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || (sel.Sel.Name != "HandleFunc" && sel.Sel.Name != "Handle") {
-				return true
-			}
-			lit, ok := call.Args[0].(*ast.BasicLit)
-			if !ok || lit.Kind != token.STRING {
-				return true
-			}
-			s, _ := strconv.Unquote(lit.Value)
-			if m := route.FindStringSubmatch(s); m != nil {
-				if key := m[1] + " " + wildcard.ReplaceAllString(m[2], "{$1}"); !notAPI[key] {
-					registered[key] = true
-				}
-			}
-			return true
-		})
 	}
 	raw, err := os.ReadFile("openapi.yaml")
 	if err != nil {
@@ -169,4 +142,72 @@ func TestTheDocumentDegradesInsteadOfFailing(t *testing.T) {
 	if _, ok := paths["/v1/orders"]; !ok {
 		t.Error("the endpoints that could be read are missing")
 	}
+}
+
+// ONE VOCABULARY: the scopes the document lists are the groups the engine
+// has, in their order. A group added to one and not the other is a token the
+// console can make and no generated client can ask for.
+func TestTheSpecListsEveryTokenScope(t *testing.T) {
+	raw, err := os.ReadFile("openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var spec struct {
+		Components struct {
+			Schemas struct {
+				TokenScope struct {
+					Enum []string `yaml:"enum"`
+				} `yaml:"TokenScope"`
+			} `yaml:"schemas"`
+		} `yaml:"components"`
+	}
+	if err := yaml.Unmarshal(raw, &spec); err != nil {
+		t.Fatal(err)
+	}
+	var groups []string
+	for _, g := range mcp.Groups {
+		groups = append(groups, string(g))
+	}
+	if got := spec.Components.Schemas.TokenScope.Enum; strings.Join(got, ",") != strings.Join(groups, ",") {
+		t.Errorf("TokenScope = %v; the groups are %v", got, groups)
+	}
+}
+
+// registeredRoutes is every "METHOD /path" this package registers on a mux,
+// read from its source: a route added anywhere in the package is seen, with
+// no list to keep beside it.
+func registeredRoutes(t *testing.T) []string {
+	t.Helper()
+	files, _ := filepath.Glob("*.go")
+	fset := token.NewFileSet()
+	route := regexp.MustCompile(`^(GET|POST|PUT|PATCH|DELETE) /\S*$`)
+	var out []string
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, f, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || len(call.Args) == 0 {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || (sel.Sel.Name != "HandleFunc" && sel.Sel.Name != "Handle") {
+				return true
+			}
+			lit, ok := call.Args[0].(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			if s, _ := strconv.Unquote(lit.Value); route.MatchString(s) {
+				out = append(out, s)
+			}
+			return true
+		})
+	}
+	return out
 }

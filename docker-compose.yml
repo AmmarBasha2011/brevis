@@ -122,15 +122,35 @@ services:
       # example API is local and open, so no key.
       BREVIS_ENDPOINTS_URLS: ${BREVIS_ENDPOINTS_URLS:-example-api=http://endpoints:8080}
       BREVIS_ENDPOINTS_KEY: ${BREVIS_ENDPOINTS_KEY:-}
+      # The MCP tools of the `ingest` group: where each gateway accepts
+      # events, by its name, and a key it accepts. Never a manifest's
+      # public_url: the key does not follow a published address. The local
+      # gateway is open, so no key.
+      BREVIS_GATEWAY_URLS: ${BREVIS_GATEWAY_URLS:-events_gateway=http://gateway:8080}
+      BREVIS_GATEWAY_KEY: ${BREVIS_GATEWAY_KEY:-}
       # The live volume of Streams and Endpoints is found by pod annotation
       # in Kubernetes, so this compose demo has none: those screens say no
       # source announced itself. docs/OBSERVABILITY.md.
+      #
+      # /mcp, switched on by the example's file (mounted below): the engine
+      # as tools for an agent. It answers only to an mcp token, and minting
+      # one needs the console's login, so on the open console of a plain
+      # `make up` the route exists and nobody can use it. `make mcp-demo`
+      # walks it; docs/MCP.md.
+      #
+      # Two files, because `sql: true` without BREVIS_SQL_SERVE_URL stops the
+      # engine: mcp.yml for the empty platform, mcp.sql.yml (the same, plus
+      # SQL) once `make up-data` has made the login and the SQL service. The
+      # Makefile picks; by hand it is this variable.
+      BREVIS_MCP_FILE: ${BREVIS_MCP_FILE:-/etc/brevis/mcp.yml}
     ports: ["${BREVIS_API_PORT:-8080}:8080"]
+    volumes:
+      - ./examples/mcp/mcp.yml:/etc/brevis/mcp.yml:ro
+      - ./examples/mcp/mcp.sql.yml:/etc/brevis/mcp.sql.yml:ro
     # The customer's visual identity. Commented out because the default
     # installation has no file at all — uncomment after copying
     # `brand.example.yaml` to `brand.yaml`. Read-only: the API never writes to
-    # it.
-    # volumes:
+    # it. It goes in the `volumes:` above.
     #   - ./brand.yaml:/etc/brevis/brand.yaml:ro
     # environment also needs BREVIS_BRAND_FILE: /etc/brevis/brand.yaml
     depends_on:

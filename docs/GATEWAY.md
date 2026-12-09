@@ -292,6 +292,31 @@ gateway) to fill its `servers`; `gateway describe` publishes it, and the
 engine's `GET /api/openapi.json` merges every published gateway, SQL API and
 the engine's own routes into one document.
 
+## A tool for an agent
+
+`mcp:` on a stream asks the engine to offer it as a tool of its MCP endpoint,
+`ingest_<gateway>_<stream>` ([`MCP.md`](MCP.md#streams-as-tools)):
+
+```yaml
+    mcp:
+      description: Record one product event. Use it only when asked to log one.
+      input_schema:                 # optional: the shape of one event
+        type: object
+        required: [name]
+        properties:
+          name: {type: string}
+```
+
+The gateway serves no MCP and accepts nothing differently: the block is
+printed by `describe` as the settings `mcp.description` and
+`mcp.input_schema` (the schema as compact JSON), and the engine posts to the
+stream like any producer, with a key of this gateway. `description` is
+required, at most 1024 characters. `input_schema` describes one event with
+the keywords the engine enforces, and a keyword it would not enforce is
+refused here at load; the gateway itself does not hold a request to it, so a
+producer posting directly is held to nothing new. A stream with no block is
+never a tool.
+
 ## When the sink refuses
 
 It is retried — four attempts over roughly seven seconds by default, doubling

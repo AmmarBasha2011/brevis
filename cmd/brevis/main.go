@@ -40,8 +40,10 @@ import (
 	"brevis.sh/brevis/internal/execution/local"
 	"brevis.sh/brevis/internal/execution/remote"
 	"brevis.sh/brevis/internal/infrastructure/endpointcall"
+	"brevis.sh/brevis/internal/infrastructure/ingestcall"
 	"brevis.sh/brevis/internal/infrastructure/postgres"
 	"brevis.sh/brevis/internal/infrastructure/sqlserve"
+	"brevis.sh/brevis/internal/mcp"
 	scrape "brevis.sh/brevis/internal/metrics"
 	"brevis.sh/brevis/internal/notify"
 	"brevis.sh/brevis/internal/observability"
@@ -1394,9 +1396,13 @@ func (a uiActions) Toggle(ctx context.Context, slug, actor string) (bool, error)
 	return a.schedules.Toggle(ctx, slug, actor)
 }
 
+func (a uiActions) SetActive(ctx context.Context, slug string, active bool, actor string) (bool, error) {
+	return a.schedules.SetActive(ctx, slug, active, actor)
+}
+
 func (a uiActions) Trigger(ctx context.Context, slug string, now time.Time,
-	params map[string]string, slot *time.Time) (uuid.UUID, error) {
-	return a.sched.Trigger(ctx, slug, now, params, slot)
+	params map[string]string, slot *time.Time, actor string) (uuid.UUID, error) {
+	return a.sched.TriggerBy(ctx, slug, now, params, slot, actor)
 }
 
 func (a uiActions) Cancel(ctx context.Context, id uuid.UUID, actor string) (postgres.CancelResult, error) {
@@ -1470,6 +1476,16 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	sends, err := ingestcall.New(cfg.GatewayURLs, cfg.GatewayKey)
+	if err != nil {
+		return err
+	}
+	// Refused at start for the same reason: see loadMCP.
+	mcpConfig, err := loadMCP(cfg)
+	if err != nil {
+		return err
+	}
+	apiTokens := postgres.NewAPITokenRepo(pool)
 	// The live volume is collected by the scheduler and read from Postgres.
 	metricsStore := postgres.NewMetricsStore(pool)
 	warnRemovedMetricsEnv(log, os.Getenv)
@@ -1490,8 +1506,9 @@ func serve(ctx context.Context) error {
 		WithStreams(postgres.NewGatewayRepo(pool)).
 		WithPublishers(postgres.NewPublishers(pool)).
 		WithEndpointCalls(calls, cfg.Auth).
+		WithIngest(sends).
 		// The API tokens of gateways and SQL APIs, minted from the console.
-		WithTokens(postgres.NewAPITokenRepo(pool)).
+		WithTokens(apiTokens).
 		WithInternalToken(cfg.InternalToken).
 		// How many workflows are failing, on the Runs section of every page;
 		// read at most every 15 s, since every page draws it.
@@ -1507,6 +1524,16 @@ func serve(ctx context.Context) error {
 		WithChangeHub(events.NewHub(ctx, api.WithMetricsTopics(api.NewFingerprints(postgres.NewFingerprints(pool)), metricsStore),
 			events.Options{Log: log})).
 		WithVersion(Version, updateChecker(ctx, log))
+	if mcpConfig != nil {
+		// The engine checks an agent's bearer itself, from the token table,
+		// and shows on the Tokens page as the replica that holds those tokens.
+		mcpTokens := mcp.NewTokenAuth(apiTokens, mcpInstance(os.Hostname), log)
+		go mcpTokens.Run(ctx)
+		// Its traffic is counted by token on /metrics, where the collector
+		// reads it as it reads a gateway's.
+		ui.WithMCP(mcpConfig, mcpTokens).WithMCPMeter(met)
+		log.Info("mcp endpoint is on", "path", "/mcp", "file", cfg.MCPFile, "name", mcpConfig.Name, "groups", mcpGroupsOn(mcpConfig))
+	}
 	// `inseguro` follows the environment: locally the server listens on plain
 	// http, and a Secure cookie would never come back — the login would look
 	// broken.

@@ -93,6 +93,9 @@ func paramSchema(p Param) map[string]any {
 	case typePeriod:
 		s["type"], s["enum"] = "string", periods
 	}
+	if p.Description != "" {
+		s["description"] = p.Description
+	}
 	if p.Default != nil {
 		// Load already parsed the default as its type, so these cannot fail.
 		s["default"] = *p.Default

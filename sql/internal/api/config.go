@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -113,6 +114,11 @@ type Endpoint struct {
 
 	// Hook names this endpoint's before and after, registered in the binary.
 	Hook *HookNames `yaml:"hook"`
+
+	// MCP, when present, makes the endpoint a tool of the engine's /mcp: an
+	// agent calls it by name, with these parameters and no SQL of its own.
+	// Absent, the endpoint is served over HTTP and is no tool.
+	MCP *MCPBlock `yaml:"mcp"`
 
 	// MaxRows is this endpoint's ceiling; zero takes the file's.
 	MaxRows int `yaml:"-"`
@@ -271,7 +277,29 @@ func Load(path string, reg *connections.Registry, hooks *Hooks) (*Config, error)
 	return cfg, nil
 }
 
+// MCPBlock is an endpoint's `mcp:`.
+type MCPBlock struct {
+	// Description is what the agent reads to decide whether this is the
+	// tool for its question. Required: a tool with no description is one a
+	// model calls by guessing from its name.
+	Description string `yaml:"description"`
+}
+
+// maxMCPDescription bounds a tool's description, in characters.
+const maxMCPDescription = 1024
+
 func (e *Endpoint) check() error {
+	if e.MCP != nil {
+		d := strings.TrimSpace(e.MCP.Description)
+		switch {
+		case d == "":
+			return fmt.Errorf("endpoint %s: `mcp` needs a `description` -- what the endpoint answers, "+
+				"for the agent that will choose it", e.Name)
+		case utf8.RuneCountInString(d) > maxMCPDescription:
+			return fmt.Errorf("endpoint %s: `mcp.description` is over %d characters", e.Name, maxMCPDescription)
+		}
+		e.MCP.Description = d
+	}
 	for _, name := range sortedNames(e.Params) {
 		p := e.Params[name]
 		if name == tenantName {

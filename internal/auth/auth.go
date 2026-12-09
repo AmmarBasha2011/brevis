@@ -281,6 +281,11 @@ func free(path string) bool {
 	// same bearer: the handler is the whole check, as above.
 	case "/api/internal/tokens", "/api/internal/publish":
 		return true
+	// An agent has no session either: /mcp checks its own bearer, a console
+	// token of kind mcp, and answers 401 without one and 404 while no mcp.yml
+	// is loaded (internal/api, mcp_api.go). The handler is the whole check.
+	case "/mcp":
+		return true
 	}
 	// /static/ is the build's hashed JS and CSS: a bundle holds no secret (it
 	// is published with the source), and the shell above cannot run without
@@ -522,6 +527,17 @@ func Anonymous(ctx context.Context) bool {
 func OperatorOf(ctx context.Context) string {
 	u, _ := ctx.Value(key{}).(string)
 	return u
+}
+
+// ActingAs is the context of a request the engine makes to its own routes for
+// a caller that has no session and was authenticated another way (an MCP
+// token, checked by its handler): who is the operator the routes and the audit
+// trail see. The request is nobody's anonymous visit, whatever the outer one
+// was, and it has no session to re-check.
+func ActingAs(ctx context.Context, who string) context.Context {
+	ctx = context.WithValue(ctx, key{}, who)
+	ctx = context.WithValue(ctx, anonymousKey{}, false)
+	return context.WithValue(ctx, recheckKey{}, nil)
 }
 
 // WithRecheck and WithClient install what the Gate does, for a test that

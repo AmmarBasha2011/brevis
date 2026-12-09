@@ -17,8 +17,9 @@ type cancelSpy struct {
 	err   error
 }
 
-func (*cancelSpy) Toggle(context.Context, string, string) (bool, error) { return false, nil }
-func (*cancelSpy) Trigger(context.Context, string, time.Time, map[string]string, *time.Time) (uuid.UUID, error) {
+func (*cancelSpy) Toggle(context.Context, string, string) (bool, error)          { return false, nil }
+func (*cancelSpy) SetActive(context.Context, string, bool, string) (bool, error) { return false, nil }
+func (*cancelSpy) Trigger(context.Context, string, time.Time, map[string]string, *time.Time, string) (uuid.UUID, error) {
 	return uuid.Nil, nil
 }
 func (s *cancelSpy) Cancel(_ context.Context, id uuid.UUID, actor string) (postgres.CancelResult, error) {

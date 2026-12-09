@@ -27,8 +27,14 @@ cache:
   ttl: 6h
 
 params:
-  period: {type: period, default: last_30_days}
-  sku: {type: string, max_len: 32}
+  period:
+    type: period
+    default: last_30_days
+    description: The days to read, as a named window. start_date and end_date override it.
+  sku:
+    type: string
+    max_len: 32
+    description: One product's SKU, exactly as stored. Leave it out for every product.
 
 endpoints:
   - name: orders
@@ -37,16 +43,30 @@ endpoints:
     # rows -- said here, because an endpoint that ignores the tenant is
     # refused unless its file says so.
     tenant: none
+    # `mcp:` makes the endpoint a tool of the engine's /mcp, named
+    # endpoint_example_api_orders: an agent with the `endpoints` scope calls
+    # it with these parameters and gets these rows. The description is what
+    # the agent reads to decide when; docs/MCP.md.
+    mcp:
+      description: >-
+        Orders per day and SKU from the daily mart: day, sku, orders, units,
+        revenue. Use it for questions about sales over a period; it is
+        prepared and cached, so prefer it to writing SQL for the same thing.
     params:
       period: {ref: period}
-      start_date: {type: date}
-      end_date: {type: date}
+      start_date: {type: date, description: "First day, inclusive (YYYY-MM-DD)."}
+      end_date: {type: date, description: "Last day, inclusive (YYYY-MM-DD)."}
       sku: {ref: sku}
     sql_file: endpoints/orders.sql
 
   - name: sales
     path: /v1/sales
     tenant: none
+    mcp:
+      description: >-
+        Units and revenue per day and SKU, summed from the raw sales
+        partitions: day, sku, units, revenue. All days on record; filter by
+        sku to follow one product.
     params:
       sku: {ref: sku}
     sql_file: endpoints/sales.sql

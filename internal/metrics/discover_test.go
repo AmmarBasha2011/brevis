@@ -227,3 +227,30 @@ func TestDiscoverFollowsThePodsAndSurvivesAPIErrors(t *testing.T) {
 	cancel()
 	<-done
 }
+
+func TestAnEnginePodIsATargetOwnedByTheEngine(t *testing.T) {
+	got := TargetsFromPods([]k8s.Pod{
+		pod("api-1", "10.0.2.1", true, map[string]string{AnnotationKind: "engine"}),
+		// The engine's tokens have one owner; a name on the pod does not move them.
+		pod("api-2", "10.0.2.2", true, map[string]string{AnnotationKind: "engine", AnnotationName: "someone-else"}),
+		pod("api-3", "10.0.2.3", true, nil),
+		pod("api-4", "10.0.2.4", false, map[string]string{AnnotationKind: "engine"}),
+		pod("api-5", "10.0.2.5", true, map[string]string{AnnotationKind: "engine", AnnotationPort: "6379"}),
+	})
+	var urls []string
+	for _, g := range got {
+		urls = append(urls, g.String()+"="+g.url)
+	}
+	want := "engine:engine=http://10.0.2.1:9090/metrics\nengine:engine=http://10.0.2.2:9090/metrics"
+	if strings.Join(urls, "\n") != want {
+		t.Fatalf("got\n%s\nwant\n%s", strings.Join(urls, "\n"), want)
+	}
+}
+
+func TestDiscoveringAnEnginePodMovesItsSequence(t *testing.T) {
+	c, _ := newTest()
+	c.SetTargets([]Target{{Kind: Engine, Owner: EngineOwner, url: "http://10.0.2.1:9090/metrics"}})
+	if c.Seq(Engine) == 0 {
+		t.Fatal("the set of engine replicas changed and nothing said so")
+	}
+}

@@ -452,3 +452,48 @@ func TestCappingRetiredPodsKeepsCompanionsWithTheirParents(t *testing.T) {
 		t.Fatalf("kept %d primaries, %d targets", prim, len(kept))
 	}
 }
+
+func TestAnEngineScrapeFeedsOnlyTheTokens(t *testing.T) {
+	ck := &clock{t: t0}
+	c := New(Config{Targets: []Target{
+		{Kind: Engine, Owner: EngineOwner, url: "http://a/metrics"},
+		{Kind: Engine, Owner: EngineOwner, url: "http://b/metrics"},
+	}, Interval: 5 * time.Second, Now: ck.now})
+	pods := append([]*targetState(nil), c.targets...)
+	// The engine's own series carry labels a gateway or an API would be read
+	// by; none of them is a row anywhere.
+	own := []Sample{
+		{Name: "brevis_runs_total", Labels: map[string]string{"workflow": "w", "stream": "s", "endpoint": "e"}, Value: 7},
+		{Name: "brevis_gateway_events_received_total", Labels: map[string]string{"stream": "s"}, Value: 7},
+	}
+	ingest := func(n float64) {
+		for _, p := range pods {
+			p.lastTry = ck.t
+			c.ingestAll(p, append(append([]Sample(nil), own...), tokenExposition(n)...), ck.t)
+		}
+	}
+	ingest(1)
+	ck.t = t0.Add(5 * time.Second)
+	ingest(2)
+
+	s := c.Snapshot(Tokens, 5, nil)
+	if !s.Configured || len(s.Owners) != 1 || s.Owners[0].Name != EngineOwner {
+		t.Fatalf("owners: %+v", s.Owners)
+	}
+	a := find2(s.Entities, "tok_a")
+	if a == nil || a.Owner != EngineOwner {
+		t.Fatalf("tok_a: %+v", a)
+	}
+	// Two replicas, each counted 10 more: the token did 20.
+	if v := a.Values["ok"]; v[len(v)-1] == nil || *v[len(v)-1] != 20 {
+		t.Errorf("tok_a ok = %v, want 20", v[len(v)-1])
+	}
+	if e := c.Snapshot(Engine, 5, nil).Entities; len(e) != 0 {
+		t.Errorf("the engine's own series became rows: %+v", e)
+	}
+	for _, m := range c.Export().Minutes {
+		if m.Kind == Engine && m.Entity != "" {
+			t.Errorf("engine row: %+v", m)
+		}
+	}
+}

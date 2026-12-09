@@ -1,6 +1,7 @@
 package auth_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -27,6 +28,8 @@ func TestOnlyTheLoginScreensPathsAreOpenWithNoSession(t *testing.T) {
 		"/api/config": "GET", "/api/messages": "GET", "/api/login": "POST", "/api/logout": "POST",
 		// Its handler checks its own bearer: the gateways have no session.
 		"/api/internal/tokens": "POST",
+		// And so does /mcp: an agent has a token, never a session.
+		"/mcp": "POST",
 	}
 	for p, m := range open {
 		gate.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(m, p, nil))
@@ -38,7 +41,7 @@ func TestOnlyTheLoginScreensPathsAreOpenWithNoSession(t *testing.T) {
 	*arrived = nil
 	for _, p := range []string{
 		"/", "/runs", "/login/x", "/loginx", "/static", "/index.html", "/logout", "/app", "/app/login", "/app/assets/x.js",
-		"/api/session", "/api/loginx", "/api/internal", "/api/internal/tokens/x", "/api/internal/tokensx", "/api/config/x", "/api/projects", "/api/release", "/api/runs/1/graph",
+		"/api/session", "/api/loginx", "/api/internal", "/api/internal/tokens/x", "/api/internal/tokensx", "/mcp/", "/mcp/x", "/mcpx", "/api/mcp", "/api/config/x", "/api/projects", "/api/release", "/api/runs/1/graph",
 	} {
 		rec := httptest.NewRecorder()
 		gate.ServeHTTP(rec, httptest.NewRequest("GET", p, nil))
@@ -141,5 +144,30 @@ func TestAPublicPathTellsAStrangerFromAnOperator(t *testing.T) {
 	openGate.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/api/config", nil))
 	if open {
 		t.Error("an open console marked its visitor as a stranger")
+	}
+}
+
+// A request the engine makes to itself for an MCP token names that token as
+// the operator and is nobody's anonymous visit, even when the outer request
+// came in through a free path with no session.
+func TestActingAsNamesTheCallerAndIsNotAnonymous(t *testing.T) {
+	var outer context.Context
+	gate := &auth.Gate{
+		Cred: credential(t, "operator", "long-test-password"),
+		Next: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { outer = r.Context() }),
+	}
+	gate.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/mcp", nil))
+	if outer == nil || !auth.Anonymous(outer) || auth.OperatorOf(outer) != "" {
+		t.Fatal("the free path did not arrive as an anonymous request")
+	}
+	inner := auth.ActingAs(outer, "mcp:analyst")
+	if auth.OperatorOf(inner) != "mcp:analyst" || auth.Anonymous(inner) || !auth.StillSignedIn(inner) {
+		t.Errorf("operator %q, anonymous %v, still signed in %v; want mcp:analyst, false, true",
+			auth.OperatorOf(inner), auth.Anonymous(inner), auth.StillSignedIn(inner))
+	}
+	// A session re-check of the outer request does not follow the inner one.
+	expired := auth.WithRecheck(outer, func() bool { return false })
+	if !auth.StillSignedIn(auth.ActingAs(expired, "mcp:analyst")) {
+		t.Error("the inner request re-checked a session it does not have")
 	}
 }

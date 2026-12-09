@@ -1,0 +1,115 @@
+[
+  {
+    "param": {
+      "name": "p",
+      "type": "string",
+      "max_len": 64,
+      "description": "Campaign slug."
+    },
+    "schema": {
+      "description": "Campaign slug.",
+      "maxLength": 64,
+      "type": "string"
+    }
+  },
+  {
+    "param": {
+      "name": "p",
+      "type": "string",
+      "required": true,
+      "max_len": 32
+    },
+    "schema": {
+      "maxLength": 32,
+      "type": "string"
+    }
+  },
+  {
+    "param": {
+      "name": "p",
+      "type": "int",
+      "default": "7",
+      "min": 1,
+      "max": 90,
+      "description": "How many days back."
+    },
+    "schema": {
+      "default": 7,
+      "description": "How many days back.",
+      "maximum": 90,
+      "minimum": 1,
+      "type": "integer"
+    }
+  },
+  {
+    "param": {
+      "name": "p",
+      "type": "int"
+    },
+    "schema": {
+      "type": "integer"
+    }
+  },
+  {
+    "param": {
+      "name": "p",
+      "type": "date",
+      "description": "The first day."
+    },
+    "schema": {
+      "description": "The first day.",
+      "format": "date",
+      "type": "string"
+    }
+  },
+  {
+    "param": {
+      "name": "p",
+      "type": "bool",
+      "default": "true"
+    },
+    "schema": {
+      "default": true,
+      "type": "boolean"
+    }
+  },
+  {
+    "param": {
+      "name": "p",
+      "type": "enum",
+      "values": [
+        "web",
+        "app"
+      ],
+      "description": "Where the click came from."
+    },
+    "schema": {
+      "description": "Where the click came from.",
+      "enum": [
+        "web",
+        "app"
+      ],
+      "type": "string"
+    }
+  },
+  {
+    "param": {
+      "name": "p",
+      "type": "period",
+      "default": "last_7_days"
+    },
+    "schema": {
+      "default": "last_7_days",
+      "enum": [
+        "today",
+        "yesterday",
+        "last_7_days",
+        "last_30_days",
+        "last_week",
+        "last_month",
+        "month_to_date"
+      ],
+      "type": "string"
+    }
+  }
+]

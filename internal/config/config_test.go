@@ -123,10 +123,14 @@ func TestLoadReadsTheEnvironmentForEveryField(t *testing.T) {
 	t.Setenv("BREVIS_TASK_ENV", "GOOGLE_PROJECT_ID,STAGE")
 	t.Setenv("BREVIS_POD_SERVICE_ACCOUNT", "brevis-task")
 	t.Setenv("BREVIS_POD_TOLERATIONS", "kubernetes.io/arch=arm64:NoSchedule")
+	t.Setenv("BREVIS_MCP_FILE", "/etc/brevis/mcp.yml")
 
 	c, err := Load()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if c.MCPFile != "/etc/brevis/mcp.yml" {
+		t.Errorf("MCPFile = %q", c.MCPFile)
 	}
 	if c.SlackWebhook != "https://hooks.slack.com/services/abc" {
 		t.Errorf("SlackWebhook = %q", c.SlackWebhook)

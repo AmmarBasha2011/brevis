@@ -71,6 +71,15 @@ and the console's Tokens page reads them. `brevis_tokens_refresh_ok` and
 `brevis_tokens_list_age_seconds` say whether the service's token list is
 fresh; the page warns after 2 minutes without a refresh.
 
+The engine is scraped the same way, for one thing only. An API pod annotated
+`brevis.sh/metrics-kind: engine` (the Helm chart does it; no
+`brevis.sh/metrics-name`, and one that is set is ignored) is read for the
+`brevis_token_*` series of the **mcp tokens**, which the engine checks itself
+on `/mcp` ([MCP.md](MCP.md)). Their owner is always `engine`, replicas are
+summed, and no other series of the engine becomes a row on a screen. Without
+the annotation (an engine outside Kubernetes, a chart of your own) the mcp
+tokens work and their traffic is not drawn.
+
 How it works, and what follows from it:
 
 - **One collector.** The *scheduler* lists the pods of **its own namespace**

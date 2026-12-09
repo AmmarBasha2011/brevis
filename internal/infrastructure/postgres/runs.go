@@ -43,8 +43,8 @@ func (r *RunRepo) Create(ctx context.Context, run dom.Run) (dom.Run, error) {
 	err := r.pool.QueryRow(ctx, `
 		INSERT INTO runs (id, workflow_slug, idempotency_key, status, attempt, definition,
 		                  trigger_type, logical_date, params, max_active, trigger_targets,
-		                  concurrency_group)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''))
+		                  concurrency_group, triggered_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULLIF($12, ''), $13)
 		RETURNING created_at`,
 		run.ID, run.WorkflowSlug, run.IdempotencyKey, run.Status, run.Attempt, run.Definition,
 		run.TriggerType, run.LogicalDate, paramsOrEmpty(run.Params), run.MaxActive,
@@ -57,6 +57,7 @@ func (r *RunRepo) Create(ctx context.Context, run dom.Run) (dom.Run, error) {
 		run.TriggerTargets,
 		// NULL for no group: the claim's COALESCE falls back to the slug.
 		run.Group,
+		run.TriggeredBy,
 	).Scan(&run.CreatedAt)
 
 	if err != nil {
@@ -310,12 +311,12 @@ func (r *RunRepo) Get(ctx context.Context, id uuid.UUID) (dom.Run, error) {
 		SELECT id, workflow_slug, idempotency_key, status, attempt, definition,
 		       trigger_type, logical_date, params, max_active, error, created_at, started_at, finished_at,
 		       auto_params, trigger_targets, COALESCE(concurrency_group, ''),
-		       cancel_requested_at, canceled_by
+		       cancel_requested_at, canceled_by, triggered_by
 		FROM runs WHERE id = $1`, id).
 		Scan(&run.ID, &run.WorkflowSlug, &run.IdempotencyKey, &run.Status, &run.Attempt,
 			&run.Definition, &run.TriggerType, &run.LogicalDate, &run.Params, &run.MaxActive,
 			&run.Err, &run.CreatedAt, &run.StartedAt, &run.FinishedAt, &run.Auto,
-			&run.TriggerTargets, &run.Group, &run.CancelRequestedAt, &run.CanceledBy)
+			&run.TriggerTargets, &run.Group, &run.CancelRequestedAt, &run.CanceledBy, &run.TriggeredBy)
 	return run, err
 }
 

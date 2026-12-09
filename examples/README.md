@@ -30,6 +30,19 @@ with `skipped`, and every skipped step says which step stopped it.
 Unlike the examples below, it pins a **published** SDK: it is what somebody gets
 from `go get`, not a gate on the working tree.
 
+### [mcp](mcp/) — an agent, and a model, reading the local stack
+
+```bash
+make up-data && make up-run     # at the repository's root
+make mcp-demo                   # mints an mcp token and calls /mcp with it
+make mcp-ask Q="how many rows does each table in the warehouse have?"
+```
+
+The `mcp.yml` files the local stack serves `/mcp` from, a script that signs
+in, mints a scoped token and speaks the protocol with it, and one that puts
+Claude Code, headless, in front of the same tools and nothing else: workflows
+and SQL over the demo warehouse.
+
 ## Extract
 
 ### [01-basic-extract](01-basic-extract/) — the smallest useful case

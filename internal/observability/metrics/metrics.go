@@ -40,6 +40,10 @@ var (
 	// A run is every step of a workflow, so its ceiling is higher than a
 	// step's and its floor is not interesting.
 	runBuckets = []float64{1, 5, 15, 30, 60, 300, 600, 1800, 3600, 7200, 21600}
+
+	// A request made with a console token: the gateway's and the SQL API's
+	// own boundaries, so one chart reads the three.
+	tokenBuckets = []float64{.005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10}
 )
 
 // Metrics is the whole surface. It is a struct of instruments rather than an
@@ -54,6 +58,9 @@ type Metrics struct {
 	stepAttempts api.Int64Counter
 	claimLatency api.Float64Histogram
 	orphans      api.Int64Counter
+
+	tokenRequests api.Int64Counter
+	tokenSeconds  api.Float64Histogram
 
 	alertsDelivered   api.Int64Counter
 	alertsUndelivered api.Int64Counter
@@ -109,7 +116,37 @@ func New() *Metrics {
 		api.WithDescription("How many tries an alert took to arrive."),
 		api.WithExplicitBucketBoundaries(1, 2, 3, 4, 5, 6, 10))
 
+	// Named as the gateway and the SQL API name theirs (gateway/metrics.go),
+	// because the collector reads the three with one rule.
+	m.tokenRequests, _ = meter.Int64Counter("brevis_token_requests_total",
+		api.WithDescription("Requests by token id and outcome (ok, refused, error)."))
+	m.tokenSeconds, _ = meter.Float64Histogram("brevis_token_request_seconds",
+		api.WithDescription("Time to answer a request, by token id."),
+		api.WithUnit("s"), api.WithExplicitBucketBoundaries(tokenBuckets...))
+
 	return m
+}
+
+// TokenRequest records one request made to the engine with a console token:
+// today, a request to /mcp.
+//
+// `token` is the token's ID, bounded by what an operator creates in the
+// console, or "unknown" for a bearer that is no token. NEVER THE BEARER, and
+// never a guess at one: a label is published to whoever can scrape. `outcome`
+// is ok, refused or error.
+func (m *Metrics) TokenRequest(ctx context.Context, token, outcome string, d time.Duration) {
+	if m == nil {
+		return
+	}
+	if m.tokenRequests != nil {
+		m.tokenRequests.Add(ctx, 1, api.WithAttributes(
+			attribute.String("token", token),
+			attribute.String("outcome", outcome),
+		))
+	}
+	if m.tokenSeconds != nil {
+		m.tokenSeconds.Record(ctx, d.Seconds(), api.WithAttributes(attribute.String("token", token)))
+	}
 }
 
 // RunFinished records one run reaching a terminal state.

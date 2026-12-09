@@ -13,11 +13,11 @@ import (
 	k8s "brevis.sh/brevis/internal/execution/kubernetes"
 )
 
-// The annotations a gateway or SQL API pod puts on its pod template to be
-// found, the way Prometheus' kubernetes_sd reads prometheus.io/*.
+// The annotations a gateway, SQL API or engine pod puts on its pod template to
+// be found, the way Prometheus' kubernetes_sd reads prometheus.io/*.
 const (
-	AnnotationKind = "brevis.sh/metrics-kind" // gateway | endpoints
-	AnnotationName = "brevis.sh/metrics-name" // the gateway's `name:` or the API's name
+	AnnotationKind = "brevis.sh/metrics-kind" // gateway | endpoints | engine
+	AnnotationName = "brevis.sh/metrics-name" // the gateway's `name:` or the API's name; an engine has none
 	AnnotationPort = "brevis.sh/metrics-port" // default 9090
 	AnnotationPath = "brevis.sh/metrics-path" // default /metrics
 )
@@ -51,10 +51,15 @@ func TargetsFromPods(pods []k8s.Pod) []Target {
 func targetOf(p k8s.Pod) (Target, bool) {
 	a := p.Metadata.Annotations
 	kind := Kind(a[AnnotationKind])
-	if kind != Gateway && kind != Endpoints {
+	if kind != Gateway && kind != Endpoints && kind != Engine {
 		return Target{}, false
 	}
 	owner := strings.TrimSpace(a[AnnotationName])
+	if kind == Engine {
+		// One engine, one owner: a name on the pod cannot file the mcp tokens'
+		// traffic under another service's tokens.
+		owner = EngineOwner
+	}
 	if owner == "" || len(owner) > maxLabelValue || strings.ContainsFunc(owner, func(r rune) bool { return r < ' ' || r == 0x7f }) {
 		return Target{}, false
 	}

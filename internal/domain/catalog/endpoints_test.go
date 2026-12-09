@@ -77,3 +77,36 @@ func TestTheManifestDescribeWritesIsOneTheEngineAccepts(t *testing.T) {
 		t.Errorf("parsed, but read nothing: %+v", m)
 	}
 }
+
+// AN ENDPOINT MAY SAY IT IS A TOOL, and a parameter what it is. Both are free
+// text an agent will read, so both are held to the rules of a note; a
+// manifest without them is the one every API printed before, and still read.
+func TestAnEndpointsManifestCarriesItsMCPBlock(t *testing.T) {
+	with := strings.Replace(goodEndpoints, `"notes": {"": "Clicks per day."}`,
+		`"notes": {"": "Clicks per day."}, "mcp": {"description": "Clicks per day for one campaign."}`, 1)
+	with = strings.Replace(with, `"values": ["asc", "desc"]`, `"values": ["asc", "desc"], "description": "Newest or oldest first."`, 1)
+	m, err := ParseEndpoints([]byte(with))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := m.Endpoints[0]
+	if e.MCP == nil || e.MCP.Description != "Clicks per day for one campaign." || e.Params[1].Description != "Newest or oldest first." {
+		t.Errorf("read %+v", e)
+	}
+	if old, err := ParseEndpoints([]byte(goodEndpoints)); err != nil || old.Endpoints[0].MCP != nil {
+		t.Errorf("a manifest with no block: %v, mcp %+v", err, old.Endpoints[0].MCP)
+	}
+	for name, c := range map[string]struct{ from, to, says string }{
+		"a block with no description":  {`"Clicks per day for one campaign."`, `"  "`, "no description"},
+		"a description with a token":   {`"Clicks per day for one campaign."`, `"use ghp_0123456789abcdefghijklmnopqrstuv"`, "credential"},
+		"a description too long":       {`"Clicks per day for one campaign."`, `"` + strings.Repeat("a", 1025) + `"`, "over 1024"},
+		"a parameter's with a token":   {`"Newest or oldest first."`, `"ghp_0123456789abcdefghijklmnopqrstuv"`, "credential"},
+		"a parameter's too long":       {`"Newest or oldest first."`, `"` + strings.Repeat("a", 257) + `"`, "over 256"},
+		"a parameter's with a control": {`"Newest or oldest first."`, `"a\u0007b"`, "control character"},
+	} {
+		_, err := ParseEndpoints([]byte(strings.Replace(with, c.from, c.to, 1)))
+		if err == nil || !strings.Contains(err.Error(), c.says) || strings.Contains(err.Error(), "ghp_") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

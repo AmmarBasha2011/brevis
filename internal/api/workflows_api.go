@@ -1,7 +1,9 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -191,10 +193,32 @@ func nonNil(s []string) []string {
 	return s
 }
 
+// toggleBody is the optional body of the toggle: the state the caller wants.
+type toggleBody struct {
+	Active *bool `json:"active"`
+}
+
 // toggleJSON pauses or resumes a schedule: handler `toggle`'s effect, as JSON.
+//
+// With no body it inverts what it finds, which is right for a switch on a
+// screen that shows the state. A caller that cannot see it (an agent, a
+// script) says the state it wants, {"active": false}: the schedule is left
+// there and the answer is the same whether or not it already was, so asking
+// twice pauses once.
 func (u *UI) toggleJSON(w http.ResponseWriter, r *http.Request) {
 	slug := r.PathValue("slug")
-	active, err := u.actions.Toggle(r.Context(), slug, auth.OperatorOf(r.Context()))
+	var body toggleBody
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+		fail(w, http.StatusBadRequest, codeInvalidRequest)
+		return
+	}
+	var active bool
+	var err error
+	if body.Active != nil {
+		active, err = u.actions.SetActive(r.Context(), slug, *body.Active, auth.OperatorOf(r.Context()))
+	} else {
+		active, err = u.actions.Toggle(r.Context(), slug, auth.OperatorOf(r.Context()))
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, http.StatusNotFound, codeNoSchedule)
 		return

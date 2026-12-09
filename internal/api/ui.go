@@ -32,6 +32,7 @@ import (
 	"brevis.sh/brevis/internal/infrastructure/endpointcall"
 	"brevis.sh/brevis/internal/infrastructure/postgres"
 	"brevis.sh/brevis/internal/infrastructure/sqlserve"
+	"brevis.sh/brevis/internal/mcp"
 	"brevis.sh/brevis/internal/metrics"
 	"brevis.sh/brevis/internal/updates"
 	"brevis.sh/brevis/web/assets"
@@ -124,9 +125,13 @@ type CatalogReader interface {
 type Actions interface {
 	// Toggle pauses or resumes; actor is who pressed it, for the events feed.
 	Toggle(ctx context.Context, slug, actor string) (bool, error)
+	// SetActive leaves the schedule paused or running, whatever it was, and
+	// answers the state it is in: what a caller that cannot see the screen
+	// asks for instead of Toggle.
+	SetActive(ctx context.Context, slug string, active bool, actor string) (bool, error)
 	// Trigger runs a workflow now; with a slot, that past slot of its
-	// schedule.
-	Trigger(ctx context.Context, slug string, now time.Time, params map[string]string, slot *time.Time) (uuid.UUID, error)
+	// schedule. actor is who asked, kept on the run.
+	Trigger(ctx context.Context, slug string, now time.Time, params map[string]string, slot *time.Time, actor string) (uuid.UUID, error)
 	// Cancel stops a run, or asks the dispatcher holding it to; actor is who
 	// pressed it.
 	Cancel(ctx context.Context, id uuid.UUID, actor string) (postgres.CancelResult, error)
@@ -163,6 +168,17 @@ type UI struct {
 	publishers Publishers
 	failing    FailingReader
 
+	// mcpConfig is mcp.yml and mcpTokens tells an mcp token from a stranger;
+	// nil keeps /mcp answering 404 (mcp_api.go).
+	mcpConfig *mcp.Config
+	mcpTokens MCPAuth
+	mcpTools  *mcp.Registry
+	// mcpMeter counts the requests made with each token; nil counts nothing.
+	mcpMeter MCPMeter
+	// mux is the routes Registrar registered: a tool's call is a request to
+	// them, made in this process.
+	mux *http.ServeMux
+
 	// attention is the Catalog badge's count, kept for attentionTTL: the
 	// catalog is read whole to count it, and every page draws the badge.
 	attentionMu sync.Mutex
@@ -174,7 +190,9 @@ type UI struct {
 	// asks for a login. Both, or no Try it.
 	calls          EndpointCaller
 	callsProtected bool
-	log            *slog.Logger
+	// sends posts events to a gateway, for the streams that are MCP tools.
+	sends IngestSender
+	log   *slog.Logger
 
 	// preview asks `brevis-sql serve` for a destination's first rows. Nil
 	// when no service is configured, and then the tab does not exist.
@@ -340,6 +358,7 @@ func (u *UI) Registrar(mux *http.ServeMux) {
 
 	// Everything Brevis serves, as one OpenAPI document; see openapi.go.
 	mux.HandleFunc("GET /api/openapi.json", u.apiOpenAPI)
+	u.registerMCP(mux)
 
 	// The JSON the graph fetches.
 	mux.HandleFunc("GET /api/workflows/{slug}/graph", u.workflowGraph)
@@ -370,6 +389,16 @@ func (u *UI) Registrar(mux *http.ServeMux) {
 	u.registerCatalogAPI(mux)
 	u.registerMetricsAPI(mux)
 	u.registerTokensAPI(mux)
+
+	// Last, because the MCP tools name routes registered above: a tool whose
+	// route is gone stops the engine here, at start, and in every test that
+	// builds these routes.
+	u.mux = mux
+	if u.mcpTools != nil {
+		if err := mcpRoutesRegistered(mux, u.mcpTools.Static()); err != nil {
+			panic(err)
+		}
+	}
 }
 
 // targetCeiling matches the engine's own bound on a target. A legacy label
@@ -1041,7 +1070,7 @@ func (u *UI) trigger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, err := u.actions.Trigger(r.Context(), slug, time.Now(), params, slot)
+	id, err := u.actions.Trigger(r.Context(), slug, time.Now(), params, slot, auth.OperatorOf(r.Context()))
 	if err != nil {
 		// An invalid param is an INPUT error, not the server's: a 500 here would
 		// send the operator looking for a defect in the platform rather than in

@@ -271,6 +271,14 @@ func (s *Scheduler) finish(ctx context.Context, key string, priority int) (uuid.
 // can be run again, and two clicks in one second are still one run.
 func (s *Scheduler) Trigger(ctx context.Context, slug string, now time.Time,
 	params map[string]string, slot *time.Time) (uuid.UUID, error) {
+	return s.TriggerBy(ctx, slug, now, params, slot, "")
+}
+
+// TriggerBy is Trigger with who asked, kept on the run (`triggered_by`) and
+// shown in the events feed. It is not part of the idempotency key: two
+// people clicking in the same second are still one run, the first one's.
+func (s *Scheduler) TriggerBy(ctx context.Context, slug string, now time.Time,
+	params map[string]string, slot *time.Time, actor string) (uuid.UUID, error) {
 	def, err := s.workflows.Definition(ctx, slug)
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("workflow %q: %w", slug, err)
@@ -315,6 +323,7 @@ func (s *Scheduler) Trigger(ctx context.Context, slug string, now time.Time,
 		IdempotencyKey: key,
 		Definition:     raw,
 		TriggerType:    string(sch.TriggerManual),
+		TriggeredBy:    actor,
 		LogicalDate:    logical,
 		Params:         values,
 		MaxActive:      def.MaxActive,

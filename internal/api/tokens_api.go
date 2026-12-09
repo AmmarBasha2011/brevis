@@ -15,16 +15,19 @@ import (
 
 	"brevis.sh/brevis/internal/auth"
 	"brevis.sh/brevis/internal/infrastructure/postgres"
+	"brevis.sh/brevis/internal/mcp"
 )
 
 // TokensStore is what the Tokens page reads and writes: the bearer tokens of
-// the gateways and SQL APIs, and what each replica reports having loaded.
+// the gateways, the SQL APIs and the engine's MCP endpoint, and what each
+// replica reports having loaded.
 type TokensStore interface {
 	List(ctx context.Context) ([]postgres.APIToken, error)
 	Syncs(ctx context.Context) ([]postgres.TokenSync, error)
 	Targets(ctx context.Context) (gateway, endpoints, tenants []string, err error)
 	Active(ctx context.Context, kind, owner string) (string, []postgres.TokenHash, error)
 	Create(ctx context.Context, name, kind, owner, tenant, actor string) (postgres.APIToken, string, error)
+	CreateMCP(ctx context.Context, name string, scopes []string, actor string) (postgres.APIToken, string, error)
 	Rotate(ctx context.Context, id string, grace time.Duration, actor string) (postgres.APIToken, string, error)
 	Revoke(ctx context.Context, id, actor string) error
 	Sync(ctx context.Context, s postgres.TokenSync, current string, used []string) error
@@ -63,12 +66,15 @@ var tokenTenant = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$`)
 var graceChoices = map[int]bool{0: true, 3600: true, 86400: true, 604800: true}
 
 type tokenView struct {
-	ID            string     `json:"id"`
-	Name          string     `json:"name"`
-	Kind          string     `json:"kind"`
-	Owner         string     `json:"owner"`
-	Tenant        string     `json:"tenant"`
-	Prefix        string     `json:"prefix"`
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Kind   string `json:"kind"`
+	Owner  string `json:"owner"`
+	Tenant string `json:"tenant"`
+	Prefix string `json:"prefix"`
+	// Scopes are the groups of MCP tools an mcp token may call; empty for a
+	// gateway's or an API's.
+	Scopes        []string   `json:"scopes"`
 	CreatedAt     time.Time  `json:"createdAt"`
 	RotatedAt     *time.Time `json:"rotatedAt"`
 	RevokedAt     *time.Time `json:"revokedAt"`
@@ -100,7 +106,7 @@ func toTokenView(t postgres.APIToken, pending []string) tokenView {
 	if pending == nil {
 		pending = []string{}
 	}
-	return tokenView{t.ID, t.Name, t.Kind, t.Owner, t.Tenant, t.Prefix, t.CreatedAt,
+	return tokenView{t.ID, t.Name, t.Kind, t.Owner, t.Tenant, t.Prefix, nonNil(t.Scopes), t.CreatedAt,
 		t.RotatedAt, t.RevokedAt, t.LastUsedAt, t.PreviousUntil, pending}
 }
 
@@ -239,19 +245,33 @@ func lastChange(t postgres.APIToken) time.Time {
 }
 
 type createTokenRequest struct {
-	Name   string `json:"name"`
-	Kind   string `json:"kind"`
-	Owner  string `json:"owner"`
-	Tenant string `json:"tenant"`
+	Name   string   `json:"name"`
+	Kind   string   `json:"kind"`
+	Owner  string   `json:"owner"`
+	Tenant string   `json:"tenant"`
+	Scopes []string `json:"scopes"`
 }
 
 // valid says whether the request names a token the store may make. A gateway
 // token has no tenant (its events carry their own); an endpoints token is
-// always one tenant's.
-func (c createTokenRequest) valid() bool {
+// always one tenant's. An mcp token is the engine's own: it names no service
+// and no tenant, and carries the groups of tools it may call -- which no
+// other kind has.
+func (c *createTokenRequest) valid() bool {
+	if n := utf8.RuneCountInString(c.Name); strings.TrimSpace(c.Name) == "" || n > 80 {
+		return false
+	}
+	if c.Kind == postgres.MCPKind {
+		scopes, err := mcp.CheckScopes(c.Scopes)
+		if err != nil || c.Owner != "" || c.Tenant != "" {
+			return false
+		}
+		c.Scopes = scopes
+		return true
+	}
 	// An owner past maxSyncName bytes is one no service can sync as: the
 	// token would exist and never work.
-	if n := utf8.RuneCountInString(c.Name); strings.TrimSpace(c.Name) == "" || n > 80 || c.Owner == "" || len(c.Owner) > maxSyncName {
+	if c.Owner == "" || len(c.Owner) > maxSyncName || len(c.Scopes) != 0 {
 		return false
 	}
 	switch c.Kind {
@@ -276,7 +296,14 @@ func (u *UI) tokensCreate(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, codeTokenInvalid)
 		return
 	}
-	tok, secret, err := u.tokens.Create(r.Context(), strings.TrimSpace(req.Name), req.Kind, req.Owner, req.Tenant, op)
+	var tok postgres.APIToken
+	var secret string
+	var err error
+	if name := strings.TrimSpace(req.Name); req.Kind == postgres.MCPKind {
+		tok, secret, err = u.tokens.CreateMCP(r.Context(), name, req.Scopes, op)
+	} else {
+		tok, secret, err = u.tokens.Create(r.Context(), name, req.Kind, req.Owner, req.Tenant, op)
+	}
 	if err != nil {
 		u.log.Error("creating an API token", "kind", req.Kind, "owner", req.Owner, "error", err)
 		fail(w, http.StatusInternalServerError, codeUnavailable)

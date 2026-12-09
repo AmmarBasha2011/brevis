@@ -54,6 +54,15 @@ type ManifestEndpoint struct {
 	Limits ManifestLimits    `json:"limits"`
 	Reads  []string          `json:"reads"`
 	Notes  map[string]string `json:"notes,omitempty"`
+	// MCP is the endpoint's `mcp:` block, when it has one. Optional, so the
+	// version stays 1: an engine that does not know the field ignores it,
+	// where a new version is one it would refuse whole.
+	MCP *ManifestMCP `json:"mcp,omitempty"`
+}
+
+// ManifestMCP is what makes an endpoint a tool.
+type ManifestMCP struct {
+	Description string `json:"description"`
 }
 
 // ManifestParam is one parameter as a caller sees it.
@@ -66,6 +75,8 @@ type ManifestParam struct {
 	Min      *int64   `json:"min,omitempty"`
 	Max      *int64   `json:"max,omitempty"`
 	MaxLen   int      `json:"max_len,omitempty"`
+	// Description is optional, like MCP above and for its reason.
+	Description string `json:"description,omitempty"`
 }
 
 // ManifestLimits are an endpoint's effective limits.
@@ -108,7 +119,11 @@ func Describe(path string, cfg *Config, reg *connections.Registry) ([]byte, erro
 		for _, name := range sortedNames(e.Params) {
 			p := e.Params[name]
 			me.Params = append(me.Params, ManifestParam{Name: name, Type: p.Type, Default: p.Default,
-				Required: p.Required, Values: p.Values, Min: p.Min, Max: p.Max, MaxLen: p.MaxLen})
+				Required: p.Required, Values: p.Values, Min: p.Min, Max: p.Max, MaxLen: p.MaxLen,
+				Description: p.Description})
+		}
+		if e.MCP != nil {
+			me.MCP = &ManifestMCP{Description: e.MCP.Description}
 		}
 		for _, ref := range e.reads {
 			if target, found := reg.TargetOf(cfg.Connection, ref); found {

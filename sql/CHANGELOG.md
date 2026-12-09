@@ -19,6 +19,17 @@ and the versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added: an endpoint can ask to be an MCP tool
+
+- **`mcp: {description: ...}` on an endpoint** marks it as a tool of the
+  engine's MCP endpoint (`endpoint_<api>_<name>`). The API serves no MCP and
+  answers nothing differently: the block is printed by `describe` (still
+  manifest version 1, the field is optional) and the engine does the rest.
+  A block with no description, or one over 1024 characters, is refused at
+  load. [`docs/MCP.md`](../docs/MCP.md).
+- **`description` on a parameter** (at most 256 characters), printed in the
+  manifest and in `GET /openapi.json`.
+
 ## [0.10.0] — 2026-12-03
 
 ### Added: `GET /openapi.json`

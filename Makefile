@@ -45,6 +45,12 @@ TEST_DB_URL := postgres://brevis:brevis@localhost:$(BREVIS_PG_PORT)/brevis_test?
 # login and session secret. Generated once, 0600, gitignored -- it holds a
 # password in the clear, which is the whole reason it is not in the compose.
 LOCAL_ENV := .env.local
+# /mcp WITH THE SQL TOOLS, wherever $(LOCAL_ENV) is loaded. That file is what
+# sets BREVIS_SQL_SERVE_URL, and `sql: true` in an mcp.yml without it stops
+# the engine, so the two travel together: the empty platform of a plain
+# `make up` serves examples/mcp/mcp.yml, and a stack with the login and the
+# SQL service serves mcp.sql.yml. A BREVIS_MCP_FILE of your own wins.
+MCP_WITH_SQL := export BREVIS_MCP_FILE="$${BREVIS_MCP_FILE:-/etc/brevis/mcp.sql.yml}"
 
 # THE WAREHOUSE AS THE HOST SEES IT. `brevis-sql serve` runs here and not in
 # the compose -- it holds a warehouse credential and nothing in that file
@@ -197,7 +203,7 @@ up: ## Brings up Postgres + API + scheduler + the gateway locally, and publishes
 	@# the console back OPEN and without its SQL tabs -- silently, on a stack
 	@# whose warehouse and `brevis-sql serve` were still running. Without the
 	@# file this is the empty platform, as before.
-	@if [ -f $(LOCAL_ENV) ]; then set -a; . ./$(LOCAL_ENV); set +a; fi; \
+	@if [ -f $(LOCAL_ENV) ]; then set -a; . ./$(LOCAL_ENV); set +a; $(MCP_WITH_SQL); fi; \
 	  docker compose up --build -d
 	@# The gateway's configuration on /data, as up-data has always done. The
 	@# database is migrated by now: the api waits on the migrate service, and
@@ -236,7 +242,7 @@ up: ## Brings up Postgres + API + scheduler + the gateway locally, and publishes
 #     make up-data BREVIS_LOCAL_PASSWORD='at least twelve characters'
 up-data: $(LOCAL_ENV) local-password-check warehouse-local serve-up ## The whole stack, with a login, the data tools and a project in it
 	@$(MAKE) --no-print-directory demo-data
-	@set -a; . ./$(LOCAL_ENV); set +a; docker compose up --build -d
+	@set -a; . ./$(LOCAL_ENV); set +a; $(MCP_WITH_SQL); docker compose up --build -d
 	@echo "compiling the project's steps..."
 	@docker compose run --rm --build demo-build >/dev/null
 	@echo "publishing its workflows..."
@@ -432,6 +438,19 @@ serve-down:
 endpoints-demo: ## Ingests, builds and serves through brevis-sql-api, showing the cache follow the data
 	@./examples/endpoints/demo.sh
 
+# /mcp AGAINST THE LOCAL STACK: signs in with this machine's login, mints an
+# mcp token (kept in examples/mcp/.token, ignored by git) and speaks the
+# protocol with it. Needs the login `make up-data` makes.
+mcp-demo: ## Mints an mcp token and calls /mcp with it, then says how to connect a client
+	@./examples/mcp/demo.sh
+
+# A MODEL IN FRONT OF IT: Claude Code, headless, with the stack's MCP tools and
+# nothing else. It uses your own Claude Code login.
+#
+#     make mcp-ask Q="how many orders are in the warehouse?"
+mcp-ask: ## Asks a model a question it can only answer through /mcp: make mcp-ask Q="..."
+	@./examples/mcp/ask.sh "$(Q)"
+
 serve-restart: serve-down serve-up ## Rebuilds `brevis-sql serve` and reloads it
 
 down: ## Tears the local environment down
@@ -577,4 +596,4 @@ smoke: ## Checks the api's /health and /ready, and that the gateway accepts an e
 	  -d '{"event_id":"smoke","occurred_at":"2026-01-01T00:00:00Z","host":"smoke.example.com","region":"local"}' \
 	  | grep -q '^202$$' && echo 202 || { echo "not 202: see 'docker compose logs gateway'"; exit 1; }
 
-.PHONY: help local-password-check build test test-int test-db check up down serve-up serve-down serve-restart endpoints-demo endpoints-publish endpoints-build logs smoke dev generate spa tailwind-install image image-push image-smoke
+.PHONY: help local-password-check build test test-int test-db check up down serve-up serve-down serve-restart endpoints-demo mcp-demo mcp-ask endpoints-publish endpoints-build logs smoke dev generate spa tailwind-install image image-push image-smoke
