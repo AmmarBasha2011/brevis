@@ -46,7 +46,7 @@ func (u *UI) WithMCP(cfg *mcp.Config, tokens MCPAuth) *UI {
 	}
 	u.mcpTools = mcp.NewRegistry(cfg, u.mcpDispatch, u.log)
 	u.mcpTools.Observe = u.mcpAudit
-	if err := u.mcpTools.Add(mcpReadTools()...); err != nil {
+	if err := u.mcpTools.Add(append(mcpReadTools(), u.mcpSQLTools()...)...); err != nil {
 		panic(err)
 	}
 	return u
@@ -210,7 +210,13 @@ func (u *UI) mcpDispatch(ctx context.Context, p mcp.Principal, t mcp.Tool, args 
 		// Too large to hold, let alone to cut by rows.
 		return mcp.TooLarge(rec.size, mcpCaptureBytes), nil
 	}
-	return mcp.Result{Text: strings.TrimSpace(rec.body.String()), IsError: rec.status >= 300, Status: rec.status}, nil
+	text := strings.TrimSpace(rec.body.String())
+	if text == "" {
+		// A route that answers with a status alone (a 204) still tells the
+		// agent something: say which, so silence is not read as a failure.
+		text = fmt.Sprintf(`{"status":%d}`, rec.status)
+	}
+	return mcp.Result{Text: text, IsError: rec.status >= 300, Status: rec.status}, nil
 }
 
 // mcpCaptureBytes is the most of a route's answer the engine holds in memory

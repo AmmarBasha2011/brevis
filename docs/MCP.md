@@ -15,7 +15,16 @@ an agent reaches a tool:
 3. that token carries the group as one of its **scopes**.
 
 **What exists today.** The protocol, the tokens, the file, the response
-ceiling, the audit trail, and one tool: `list_workflows` (group `workflows`).
+ceiling, the audit trail, and these tools:
+
+| tool | group | what it is |
+|---|---|---|
+| `list_workflows` | `workflows` | the Workflows screen's list, with its filters |
+| `sql_tree` | `sql` | the connections that can be queried, and one's schemas and tables |
+| `sql_describe` | `sql` | a table's columns |
+| `sql_query` | `sql` | one statement, run by `brevis-sql serve` |
+| `sql_cost` | `sql` | what a statement would cost, without running it |
+
 The other groups are accepted by the file and by a token, and have no tools
 yet; turning one on is harmless and offers nothing.
 
@@ -133,6 +142,28 @@ the rows that fit. Ask for the next page or narrow the filter. An answer that
 is not a list, or that does not fit even empty, becomes
 `{"error":"response_too_large","bytes":<n>,"maxBytes":<n>}` with `isError`.
 
+## SQL
+
+The four `sql` tools are the doors of the console's SQL screen. **The engine
+neither runs nor reads the statement**: it hands it to `brevis-sql serve`
+(`BREVIS_SQL_SERVE_URL`), whose guard is the guard. A connection is read-only
+(a `READ ONLY` transaction on Postgres, a credential that cannot write on
+BigQuery) unless its operator named it in `BREVIS_SQL_SERVE_WRITES`, and the
+service returns at most 100 rows of a result, saying `truncated` when there
+were more.
+
+One rule is the engine's, and it is about the token, not the text. **A
+statement reaches a connection that accepts writes only when `sql_write` is on
+in `mcp.yml` and is one of the token's scopes.** Without both, every statement
+on such a connection is refused, the reads too (`sql_write_not_allowed`),
+because the engine cannot tell a `SELECT` from a `DELETE` and does not try.
+A connection that cannot say whether it accepts writes is refused the same
+way (`sql_target_unverified`). `sql_query` is listed as read-only to a token
+without `sql_write` and as destructive to one with it.
+
+The statement of `sql_query` and `sql_cost` **is written to the audit line**
+(`arg.q`), up to 16 KiB: of a query, what was asked is the trail.
+
 ## Errors
 
 | what happened | the answer |
@@ -156,9 +187,9 @@ The HTTP codes come with the API's usual `{"error": "<code>"}` body.
 **Every `tools/call` is one log line**, `mcp call`, with the token's id and
 name, the tool, its group, the outcome (`ok`, `refused` or `error`), the
 milliseconds it took, and the **names** of the arguments. Values are not
-logged, except those a tool declares as its audit trail (none today; a SQL
-tool's statement will be one). A failure is logged at error level with its
-cause.
+logged, except those a tool declares as its audit trail: the statement of
+`sql_query` and `sql_cost`, as `arg.q`. A failure is logged at error level
+with its cause.
 
 **A call is made as the token, not as a person**: the engine's route runs as
 the operator `mcp:<token name>`, so whatever that route records about who

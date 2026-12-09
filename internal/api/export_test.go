@@ -18,4 +18,10 @@ func MCPDispatcherOver(mux *http.ServeMux, log *slog.Logger) mcp.Dispatcher {
 var MCPRoutesRegistered = mcpRoutesRegistered
 
 // MCPStaticTools is every tool the engine registers, whatever mcp.yml says.
-func MCPStaticTools() []mcp.Tool { return mcpReadTools() }
+func MCPStaticTools() []mcp.Tool { return append(mcpReadTools(), (&UI{}).mcpSQLTools()...) }
+
+// WithLogger swaps the UI's logger, for a test that reads what was logged.
+func (u *UI) WithLogger(log *slog.Logger) *UI {
+	u.log = log
+	return u
+}

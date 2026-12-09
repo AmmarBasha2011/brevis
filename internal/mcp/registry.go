@@ -47,6 +47,14 @@ type Tool struct {
 	// other argument it keeps the name alone: an argument is data, and a log
 	// is read by more people than the data is.
 	Audit []string
+	// Before, when set, is asked once the arguments passed the schema and
+	// before the route is: a result is the answer in the route's place, nil
+	// lets the call through. It is for a rule the route cannot hold because
+	// it is about the TOKEN, which the route never sees.
+	Before func(ctx context.Context, p Principal, args json.RawMessage) (*Result, error)
+	// HintsFor, when set, are the hints as this caller should read them: a
+	// tool that only reads for one token and may write for another.
+	HintsFor func(p Principal) Hints
 	// Rows names the field of the answer that is its list. An answer over
 	// the ceiling loses rows from there; a tool with none is refused whole
 	// (Fit).
@@ -249,6 +257,9 @@ func (r *Registry) List(ctx context.Context, p Principal) []Listed {
 			continue
 		}
 		h := t.hints()
+		if t.HintsFor != nil {
+			h = t.HintsFor(p)
+		}
 		out = append(out, Listed{Name: t.Name, Description: t.Description, InputSchema: schema,
 			Annotations: Annotations{ReadOnly: h.ReadOnly, Destructive: h.Destructive, Idempotent: h.Idempotent}})
 	}
@@ -290,6 +301,15 @@ func (r *Registry) call(ctx context.Context, p Principal, t Tool, found bool, ar
 	}
 	if r.run == nil {
 		return Result{}, errors.New("mcp: no dispatcher")
+	}
+	if t.Before != nil {
+		stop, err := t.Before(ctx, p, args)
+		if err != nil {
+			return Result{}, err
+		}
+		if stop != nil {
+			return Fit(*stop, r.cfg.MaxResponseBytes, ""), nil
+		}
 	}
 	res, err := r.run(ctx, p, t, args)
 	if err != nil {
