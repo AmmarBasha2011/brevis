@@ -173,6 +173,14 @@
           "value": "placed_at"
         },
         {
+          "path": "mcp.description",
+          "value": "Record one order of the demo shop. It lands in the warehouse table sales.events, keyed by order_id: sending the same order again replaces it. Use it only when asked to record an order."
+        },
+        {
+          "path": "mcp.input_schema",
+          "value": "{\"properties\":{\"order_id\":{\"description\":\"The order's id; the key of the row.\",\"maxLength\":64,\"type\":\"string\"},\"placed_at\":{\"description\":\"When it was placed, RFC 3339 (2026-10-27T04:00:00Z).\",\"maxLength\":40,\"type\":\"string\"},\"quantity\":{\"minimum\":1,\"type\":\"integer\"},\"sku\":{\"description\":\"The product's SKU.\",\"maxLength\":32,\"type\":\"string\"},\"total\":{\"description\":\"The order's total.\",\"minimum\":0,\"type\":\"number\"}},\"required\":[\"order_id\",\"placed_at\",\"sku\",\"quantity\",\"total\"],\"type\":\"object\"}"
+        },
+        {
           "path": "buffer.durability",
           "value": "memory"
         },
@@ -248,6 +256,7 @@
       ],
       "notes": {
         "": "A SECOND STREAM, INTO A TABLE. `clicks` above lands in a topic and this\nlands in Postgres, side by side on purpose: both are destinations, and\nonly one of them has columns a SELECT can name. /data shows that\ndifference -- the table offers Preview and Query, the topic offers no\ntabs at all.\n\nAnd its WRITER is a different kind. `sales.daily` is filled by a\nscheduled workflow and this by continuous ingestion, which is what the\nfreshness column on /data exists to tell apart.",
+        "mcp": "A tool of the engine's /mcp: an agent with the `ingest` scope sends an\norder here as ingest_events_gateway_orders, and it takes the road of\nany producer's. The gateway serves no MCP; this block only travels in\nthe manifest. The schema is what the agent is told and what the engine\nholds an event to before it leaves; with `identity` above, the same\norder sent twice is one row. docs/MCP.md.",
         "sink.dsn_from": "The NAME of the variable holding the connection string, never the\nstring: a DSN carries a password and this file is in git.",
         "sink.table": "Schema-qualified, and the table must EXIST. This does not create one,\nbecause a service that creates tables turns a typo here into a second\ntable nobody is reading. The DDL is in\nexamples/full-pipeline/warehouse/001-sales.sql.",
         "sink.write": "MERGE AND NOT APPEND, and the gateway refuses to guess: \"appending a\nredelivery into a table somebody counts and merging into a log that\nwanted every arrival are both wrong, and only the table's owner knows\nwhich it is\". Orders are counted, so a redelivery must not become a\nsecond row -- which is what `ingestion_id UNIQUE` in the DDL is for."

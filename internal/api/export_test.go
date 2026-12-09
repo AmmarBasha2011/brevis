@@ -23,6 +23,9 @@ func MCPStaticTools() []mcp.Tool { return (&UI{}).mcpStaticTools() }
 // MCPEndpointTool is the tool one published endpoint is.
 var MCPEndpointTool = mcpEndpointTool
 
+// MCPIngestRoute is the route every ingest tool calls.
+const MCPIngestRoute = mcpIngestRoute
+
 // WithLogger swaps the UI's logger, for a test that reads what was logged.
 func (u *UI) WithLogger(log *slog.Logger) *UI {
 	u.log = log

@@ -35,6 +35,8 @@ func (c *Config) On(g Group) bool { return c.on[g] }
 type Deps struct {
 	// SQLServeURL is BREVIS_SQL_SERVE_URL; EndpointsURLs is BREVIS_ENDPOINTS_URLS.
 	SQLServeURL, EndpointsURLs string
+	// GatewayURLs is BREVIS_GATEWAY_URLS.
+	GatewayURLs string
 }
 
 // Check refuses a group that is on and cannot work in this engine, naming the
@@ -45,6 +47,9 @@ func (c *Config) Check(d Deps) error {
 	}
 	if c.On(GroupEndpoints) && d.EndpointsURLs == "" {
 		return errors.New("mcp.yml: tools.endpoints: needs BREVIS_ENDPOINTS_URLS, which is not set")
+	}
+	if c.On(GroupIngest) && d.GatewayURLs == "" {
+		return errors.New("mcp.yml: tools.ingest: needs BREVIS_GATEWAY_URLS, which is not set")
 	}
 	return nil
 }

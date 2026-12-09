@@ -117,6 +117,10 @@ type Stream struct {
 
 	Identity Identity `yaml:"identity"`
 
+	// MCP, when set, offers the stream to agents as a tool of the engine's
+	// MCP endpoint. See StreamMCP.
+	MCP *StreamMCP `yaml:"mcp"`
+
 	// Hook names a function registered in THIS binary, not a file. The hook is
 	// Go and compiled in -- see the registry for what that buys and what it
 	// costs. Empty means the event goes through untouched.
@@ -913,6 +917,11 @@ func (s *Stream) check() error {
 
 	if err := s.Identity.check(); err != nil {
 		return err
+	}
+	if s.MCP != nil {
+		if err := s.MCP.check(); err != nil {
+			return err
+		}
 	}
 
 	switch s.Buffer.Durability {

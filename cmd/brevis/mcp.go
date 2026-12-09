@@ -20,7 +20,7 @@ func loadMCP(cfg config.Config) (*mcp.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := c.Check(mcp.Deps{SQLServeURL: cfg.SQLServeURL, EndpointsURLs: cfg.EndpointsURLs}); err != nil {
+	if err := c.Check(mcp.Deps{SQLServeURL: cfg.SQLServeURL, EndpointsURLs: cfg.EndpointsURLs, GatewayURLs: cfg.GatewayURLs}); err != nil {
 		return nil, err
 	}
 	return c, nil

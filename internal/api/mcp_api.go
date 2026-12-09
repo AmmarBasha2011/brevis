@@ -50,6 +50,7 @@ func (u *UI) WithMCP(cfg *mcp.Config, tokens MCPAuth) *UI {
 		panic(err)
 	}
 	u.mcpTools.AddDynamic(u.mcpEndpointTools)
+	u.mcpTools.AddDynamic(u.mcpIngestTools)
 	return u
 }
 

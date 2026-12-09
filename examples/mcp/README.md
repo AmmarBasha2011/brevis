@@ -28,7 +28,7 @@ committed), and the SQL tools need its SQL service.
 | | |
 |---|---|
 | [`mcp.yml`](mcp.yml) | what `/mcp` serves on the empty platform of a plain `make up`: the four read groups |
-| [`mcp.sql.yml`](mcp.sql.yml) | the same plus `endpoints`, `sql` and `sql_write`, served once `.env.local` exists (it is what sets `BREVIS_SQL_SERVE_URL`, and `sql: true` without it stops the engine) |
+| [`mcp.sql.yml`](mcp.sql.yml) | the same plus `endpoints`, `sql`, `sql_write`, `trigger`, `schedule` and `ingest`, served once `.env.local` exists (it is what sets `BREVIS_SQL_SERVE_URL`, and `sql: true` without it stops the engine) |
 | [`demo.sh`](demo.sh) | `make mcp-demo`: `initialize`, `tools/list`, `list_workflows`, `sql_tree`, a tool the token cannot reach, a request with no token |
 | [`ask.sh`](ask.sh) | `make mcp-ask`: a model with these tools and no other |
 | [`lib.sh`](lib.sh) | what both share: the token, minted once with the console's login |
@@ -68,7 +68,7 @@ MCP_WRITE=1 make mcp-ask Q="how many rows does each table have?"
 ## Operating: runs and schedules
 
 The served file has `trigger` and `schedule` on, and the default token has
-neither scope, so it sees none of these tools. A third token does:
+neither scope, so it sees none of these tools. A third token does (it also has `ingest`, below):
 
 ```bash
 MCP_OPERATE=1 make mcp-ask Q="the last run of daily_sales: run it again with the same params and tell me the new run's id"
@@ -81,6 +81,21 @@ run page shows who triggered it, and the overview's feed who paused. The
 token is kept apart, in `examples/mcp/.token.operate`. These start real work
 on the local stack; `make mcp-ask` runs the model with no person approving
 each call, so ask for it on purpose.
+
+## Streams as tools
+
+The local gateway's `orders` stream carries an `mcp:` block
+([`gateway.local.yaml`](../../gateway/example/gateway.local.yaml)), so it is
+`ingest_events_gateway_orders` for a token with the `ingest` scope, which
+`MCP_OPERATE=1`'s token has:
+
+```bash
+MCP_OPERATE=1 make mcp-ask Q="record an order: id demo-42, 3 units of W-100, total 59.70, placed now; then show me its row in sales.events"
+```
+
+The order takes the gateway's own road into the warehouse; sent twice, it is
+one row, because the stream declares an identity. (A token kept from before
+`ingest` was added does not have it: delete `examples/mcp/.token.operate`.)
 
 ## Endpoints as tools
 

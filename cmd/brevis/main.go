@@ -40,6 +40,7 @@ import (
 	"brevis.sh/brevis/internal/execution/local"
 	"brevis.sh/brevis/internal/execution/remote"
 	"brevis.sh/brevis/internal/infrastructure/endpointcall"
+	"brevis.sh/brevis/internal/infrastructure/ingestcall"
 	"brevis.sh/brevis/internal/infrastructure/postgres"
 	"brevis.sh/brevis/internal/infrastructure/sqlserve"
 	"brevis.sh/brevis/internal/mcp"
@@ -1475,6 +1476,10 @@ func serve(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	sends, err := ingestcall.New(cfg.GatewayURLs, cfg.GatewayKey)
+	if err != nil {
+		return err
+	}
 	// Refused at start for the same reason: see loadMCP.
 	mcpConfig, err := loadMCP(cfg)
 	if err != nil {
@@ -1501,6 +1506,7 @@ func serve(ctx context.Context) error {
 		WithStreams(postgres.NewGatewayRepo(pool)).
 		WithPublishers(postgres.NewPublishers(pool)).
 		WithEndpointCalls(calls, cfg.Auth).
+		WithIngest(sends).
 		// The API tokens of gateways and SQL APIs, minted from the console.
 		WithTokens(apiTokens).
 		WithInternalToken(cfg.InternalToken).

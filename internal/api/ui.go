@@ -190,7 +190,9 @@ type UI struct {
 	// asks for a login. Both, or no Try it.
 	calls          EndpointCaller
 	callsProtected bool
-	log            *slog.Logger
+	// sends posts events to a gateway, for the streams that are MCP tools.
+	sends IngestSender
+	log   *slog.Logger
 
 	// preview asks `brevis-sql serve` for a destination's first rows. Nil
 	// when no service is configured, and then the tab does not exist.

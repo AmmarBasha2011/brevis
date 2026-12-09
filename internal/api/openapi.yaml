@@ -717,6 +717,46 @@ paths:
                   testEvent: {type: object}
         "404": {$ref: "#/components/responses/Error"}
         "500": {$ref: "#/components/responses/Error"}
+    post:
+      tags: [ingest]
+      operationId: sendToStream
+      summary: "Send events to a gateway stream"
+      description: >-
+        Posts events to the stream as any producer does, with the engine's
+        key (BREVIS_GATEWAY_KEY) and at the address the operator listed
+        (BREVIS_GATEWAY_URLS). Only a stream whose gateway file has an `mcp:`
+        block is reached; any other answers 404. It is the route behind the
+        MCP tools of the `ingest` group. The answer is a 200 carrying the
+        gateway's own status.
+      parameters:
+        - {$ref: "#/components/parameters/Gateway"}
+        - {$ref: "#/components/parameters/StreamPath"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                event: {type: object, description: "One event; the only form a `json` stream takes"}
+                events: {type: array, maxItems: 100, items: {type: object}, description: "1 to 100 events, for an `array` or `ndjson` stream"}
+      responses:
+        "200":
+          description: What the gateway answered
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: integer, description: "The gateway's HTTP status: 202 when accepted"}
+                  accepted: {type: integer}
+                  rejected: {description: "The events the gateway refused, as it lists them"}
+                  archived: {type: integer}
+                  retryAfterSeconds: {type: integer}
+                  error: {type: string}
+        "400": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "502": {$ref: "#/components/responses/Error"}
   /api/ingest/metrics/streams:
     get:
       tags: [metrics]

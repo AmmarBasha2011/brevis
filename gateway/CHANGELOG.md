@@ -16,6 +16,17 @@ the versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Added: a stream can ask to be an MCP tool
+
+- **`mcp: {description, input_schema}` on a stream** marks it as a tool of
+  the engine's MCP endpoint (`ingest_<gateway>_<stream>`). The gateway serves
+  no MCP and accepts nothing differently: `describe` prints the block as the
+  settings `mcp.description` and `mcp.input_schema` (compact JSON), still
+  manifest version 2, so an engine that predates it shows two more settings
+  and nothing else. A block with no description, or a schema with a keyword
+  the engine would not enforce, is refused at load.
+  [`docs/MCP.md`](../docs/MCP.md).
+
 ## [0.35.0] — 2026-12-03
 
 ### Added: `GET /openapi.json`

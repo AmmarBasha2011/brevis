@@ -155,6 +155,14 @@ type Config struct {
 	EndpointsURLs string
 	EndpointsKey  string
 
+	// GatewayURLs is where each published gateway accepts events, as
+	// `gateway=url` pairs, and GatewayKey a key those gateways accept: what
+	// the MCP tools of the `ingest` group post with. Empty is no such tool.
+	// The addresses are the operator's, never a manifest's `public_url`: the
+	// key must not follow a published address.
+	GatewayURLs string
+	GatewayKey  string
+
 	// MCPFile is the path of mcp.yml, what the engine's /mcp serves
 	// (internal/mcp, config.go). EMPTY IS NO /mcp AT ALL: the route answers
 	// 404, so an engine nobody configured for agents has nothing to probe.
@@ -229,6 +237,8 @@ func Load() (Config, error) {
 		EndpointsURLs: os.Getenv("BREVIS_ENDPOINTS_URLS"),
 
 		EndpointsKey: os.Getenv("BREVIS_ENDPOINTS_KEY"),
+		GatewayURLs:  os.Getenv("BREVIS_GATEWAY_URLS"),
+		GatewayKey:   os.Getenv("BREVIS_GATEWAY_KEY"),
 		MCPFile:      os.Getenv("BREVIS_MCP_FILE"),
 		Auth: auth.Credential{
 			User:   renamed("BREVIS_AUTH_USER", "BREVIS_AUTH_USUARIO"),

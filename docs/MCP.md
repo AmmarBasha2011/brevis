@@ -39,6 +39,7 @@ ceiling, the audit trail, and these tools:
 | `trigger` | `trigger_workflow` | starts a run now, or a past slot, with params |
 | | `cancel_run` | stops a run |
 | `schedule` | `pause_workflow`, `resume_workflow` | pauses and resumes a workflow's schedule |
+| `ingest` | `ingest_<gateway>_<stream>` | **one tool per stream that asked to be one**: sends events to it |
 | `sql` | `sql_tree` | the connections that can be queried, and one's schemas and tables |
 | | `sql_describe` | a table's columns |
 | | `sql_query` | one statement, run by `brevis-sql serve` |
@@ -55,8 +56,6 @@ a file in your repository) no tool reaches either.
 `get_run_log` answers `{"totalLines", "omittedLines", "text"}`: the log is
 kept from its end, since that is where a run says how it finished.
 
-The group `ingest` is accepted by the file and by a token, and has no tools
-yet; turning it on is harmless and offers nothing.
 
 ## Turn it on
 
@@ -79,7 +78,7 @@ tools:                  # a group that is absent is off
   sql_write: false      # run SQL that writes; needs sql
   trigger: false        # trigger and cancel runs
   schedule: false       # pause and resume workflows
-  ingest: false         # send events to streams
+  ingest: false         # send events to streams; needs BREVIS_GATEWAY_URLS
 
 limits:
   max_response_bytes: 256KiB   # bytes, KiB or MiB; from 16KiB to 1MiB
@@ -96,7 +95,8 @@ strictly, and **a file that is wrong stops the engine** with a message that
 names the key (`mcp.yml: tools.sqll: unknown group; ...`): a typo in a switch
 must read neither as off nor as on. The same goes for a group that cannot work
 here: `sql: true` without `BREVIS_SQL_SERVE_URL`, `endpoints: true` without
-`BREVIS_ENDPOINTS_URLS`, `sql_write: true` without `sql: true`.
+`BREVIS_ENDPOINTS_URLS`, `ingest: true` without `BREVIS_GATEWAY_URLS`,
+`sql_write: true` without `sql: true`.
 
 Without `BREVIS_MCP_FILE` there is no MCP: `/mcp` answers 404.
 
@@ -262,6 +262,60 @@ That is right for an operator's own agents and for endpoints declared
 give that customer a key of the API, which is what the keys are for. An
 endpoint that must not be read as the engine's tenant by whoever holds an
 `endpoints` token simply has no `mcp:` block.
+
+## Streams as tools
+
+A stream of the gateway ([`GATEWAY.md`](GATEWAY.md)) becomes a tool that
+writes when its owner says so, in the gateway's file:
+
+```yaml
+streams:
+  - name: events
+    path: /v1/events
+    format: json
+    mcp:
+      description: Record one product event. Use it only when asked to log one.
+      input_schema:                 # optional: the shape of ONE event
+        type: object
+        required: [name]
+        properties:
+          name: {type: string, description: The event's name.}
+          user_id: {type: string}
+```
+
+- **It is opt-in, per stream**, and the block is the owner's consent for the
+  engine to write there: the route behind the tool reaches no other stream.
+- **The tool is `ingest_<gateway>_<stream>`**. A `json` stream takes
+  `event`, one object; `array` and `ndjson` take `events`, 1 to 100. The
+  engine writes the body in the stream's format and posts it to the stream's
+  path, so the event takes the road of any producer's: hook, identity,
+  buffer, dead letter.
+- **`input_schema` is what the agent is told and what the engine enforces**
+  before an event leaves it; an event off it is `-32602` and reaches
+  nothing. The gateway does not check it. The keywords are the ones the
+  engine checks (`type`, `description`, `properties`, `required`,
+  `additionalProperties`, `enum`, `items`, `maxItems`, `maxLength`,
+  `minimum`, `maximum`); any other is refused when the gateway loads. **An
+  object takes only the properties it declares unless it says
+  `additionalProperties: true`**, which is stricter than JSON Schema's
+  default and is what the listed schema says. With no `input_schema` the
+  tool takes any object.
+- **Where the engine posts is the operator's list, never the manifest's.**
+  `BREVIS_GATEWAY_URLS` is `gateway=url` pairs and `BREVIS_GATEWAY_KEY` a key
+  those gateways accept (their `listen.auth`). A
+  manifest's `public_url` is not used: whoever can publish a manifest must
+  not be able to send the engine's key to an address of their choosing. A
+  stream of a gateway that is not listed is no tool.
+- **It answers** the gateway's own `{"status": 202, "accepted", "rejected"}`
+  (and `archived` when the claim check kept an event). A full buffer is
+  `status: 503` with `retryAfterSeconds` and `isError`.
+- **The client is told what a repeat costs**: `idempotentHint` is true only
+  when the stream declares an `identity`, which is what makes the same event
+  sent twice one record. An `auto_table` stream is marked destructive: its
+  event names its own table (created if missing) and may say `DELETE`.
+- **The gateway sees the engine's key**, not the agent: which token sent an
+  event is in the engine's audit line (`mcp call`, with the tool), not in
+  the row.
 
 ## SQL
 

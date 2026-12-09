@@ -62,4 +62,5 @@ func (u *UI) registerIngestAPI(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ingest/loads/{workflow}/{step}", u.loadAPI)
 	mux.HandleFunc("GET /api/ingest/streams", u.streamsAPI)
 	mux.HandleFunc("GET /api/ingest/streams/{gateway}/{path...}", u.streamAPI)
+	mux.HandleFunc("POST /api/ingest/streams/{gateway}/{path...}", u.streamSend)
 }

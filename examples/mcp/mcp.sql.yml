@@ -39,7 +39,10 @@ tools:
   # has neither scope. MCP_OPERATE=1 mints one that has both.
   trigger: true
   schedule: true
-  ingest: false
+  # Send events to the streams whose gateway file has an `mcp:` block
+  # (gateway/example/gateway.local.yaml: orders). MCP_OPERATE=1's token has
+  # the scope; the default token does not.
+  ingest: true
 
 limits:
   max_response_bytes: 256KiB
