@@ -266,6 +266,11 @@ func (r *APITokenRepo) Active(ctx context.Context, kind, owner string) (string, 
 	if err := rows.Err(); err != nil {
 		return "", nil, err
 	}
+	return tokensVersion(out), out, nil
+}
+
+// tokensVersion sorts the hashes and names exactly that set.
+func tokensVersion(out []TokenHash) string {
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].ID != out[j].ID {
 			return out[i].ID < out[j].ID
@@ -276,7 +281,51 @@ func (r *APITokenRepo) Active(ctx context.Context, kind, owner string) (string, 
 	for _, h := range out {
 		sum.Write([]byte(h.ID + "|" + hex.EncodeToString(h.Hash[:]) + "\n"))
 	}
-	return hex.EncodeToString(sum.Sum(nil)), out, nil
+	return hex.EncodeToString(sum.Sum(nil))
+}
+
+// MCPToken is what the engine checks an MCP bearer against: a hash, and who
+// the token is. A token inside a rotation's grace is two of these.
+type MCPToken struct {
+	ID, Name string
+	Scopes   []string
+	Hash     [32]byte
+}
+
+// ActiveMCP is what the engine accepts on /mcp: every mcp token not revoked,
+// and its previous secret while the grace lasts. The version is the one
+// Active gives for the same set, so Sync confirms the engine as it does a
+// service.
+func (r *APITokenRepo) ActiveMCP(ctx context.Context) (string, []MCPToken, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT id, name, scopes, hash FROM api_tokens WHERE kind = $1 AND owner = $2 AND revoked_at IS NULL
+		UNION ALL
+		SELECT id, name, scopes, previous_hash FROM api_tokens
+		WHERE kind = $1 AND owner = $2 AND revoked_at IS NULL AND previous_hash IS NOT NULL AND previous_until > now()`,
+		MCPKind, MCPOwner)
+	if err != nil {
+		return "", nil, err
+	}
+	defer rows.Close()
+	var out []MCPToken
+	var hashes []TokenHash
+	for rows.Next() {
+		var m MCPToken
+		var raw []byte
+		if err := rows.Scan(&m.ID, &m.Name, &m.Scopes, &raw); err != nil {
+			return "", nil, err
+		}
+		copy(m.Hash[:], raw)
+		if m.Scopes == nil {
+			m.Scopes = []string{}
+		}
+		out = append(out, m)
+		hashes = append(hashes, TokenHash{ID: m.ID, Hash: m.Hash})
+	}
+	if err := rows.Err(); err != nil {
+		return "", nil, err
+	}
+	return tokensVersion(hashes), out, nil
 }
 
 // Sync records the version a replica holds and marks the tokens it saw used.

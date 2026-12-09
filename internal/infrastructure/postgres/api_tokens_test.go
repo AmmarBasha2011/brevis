@@ -3,12 +3,16 @@ package postgres_test
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
+	"io"
+	"log/slog"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"brevis.sh/brevis/internal/infrastructure/postgres"
+	"brevis.sh/brevis/internal/mcp"
 )
 
 // apiTokensDB truncates the token tables AND NOTHING ELSE, for the reason
@@ -467,5 +471,137 @@ func TestTheTargetsLeaveTheEngineOut(t *testing.T) {
 		if o == "engine" {
 			t.Errorf("gateways %v, endpoints %v; the engine is listed as a service", gw, ep)
 		}
+	}
+}
+
+// WHAT THE ENGINE CHECKS AN MCP BEARER AGAINST carries who the token is and
+// what it may do: the name for the audit, the scopes for the tools. A
+// gateway's token is never in it, and a revoked one leaves it.
+func TestTheActiveMCPListCarriesNamesAndScopes(t *testing.T) {
+	ctx := context.Background()
+	repo := postgres.NewAPITokenRepo(apiTokensDB(t))
+	if _, _, err := repo.Create(ctx, "ci", "gateway", "ingest", "", "costa"); err != nil {
+		t.Fatal(err)
+	}
+	gone, _, err := repo.CreateMCP(ctx, "old-agent", []string{"runs"}, "costa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Revoke(ctx, gone.ID, "costa"); err != nil {
+		t.Fatal(err)
+	}
+	tok, secret, err := repo.CreateMCP(ctx, "analyst", []string{"runs", "sql"}, "costa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, list, err := repo.ActiveMCP(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].ID != tok.ID || list[0].Name != "analyst" ||
+		strings.Join(list[0].Scopes, ",") != "runs,sql" || list[0].Hash != sha256.Sum256([]byte(secret)) {
+		t.Fatalf("active = %+v; want the one live mcp token with its name, scopes and sha256(secret)", list)
+	}
+	// One version for the two readers: the sync confirms a replica by it.
+	if want, _, err := repo.Active(ctx, postgres.MCPKind, postgres.MCPOwner); err != nil || version != want {
+		t.Errorf("version = %q, Active's = %q (%v); want the same", version, want, err)
+	}
+}
+
+// A rotated mcp token answers to both secrets while the grace lasts, and to
+// the new one alone without a grace.
+func TestARotatedMCPTokenKeepsItsOldSecretForTheGrace(t *testing.T) {
+	ctx := context.Background()
+	repo := postgres.NewAPITokenRepo(apiTokensDB(t))
+	tok, old, err := repo.CreateMCP(ctx, "analyst", []string{"runs"}, "costa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, fresh, err := repo.Rotate(ctx, tok.ID, time.Hour, "costa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, err := repo.ActiveMCP(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	have := map[[32]byte]bool{}
+	for _, m := range list {
+		if m.ID != tok.ID || m.Name != "analyst" || strings.Join(m.Scopes, ",") != "runs" {
+			t.Errorf("entry = %+v; want the rotated token under both hashes", m)
+		}
+		have[m.Hash] = true
+	}
+	if len(list) != 2 || !have[sha256.Sum256([]byte(old))] || !have[sha256.Sum256([]byte(fresh))] {
+		t.Fatalf("active = %+v; want the old and the new secret during the grace", list)
+	}
+	_, last, err := repo.Rotate(ctx, tok.ID, 0, "costa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, list, err = repo.ActiveMCP(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].Hash != sha256.Sum256([]byte(last)) {
+		t.Errorf("active = %+v; want the newest secret alone once no grace is given", list)
+	}
+}
+
+// THE ENGINE'S OWN CHECK, OVER THE REAL TABLE: a token made for an agent
+// authenticates with its scopes, the use reaches last_used_at with the next
+// refresh, the engine shows as a replica holding the current list, and a
+// revoke is in force one refresh later.
+func TestTheEngineAuthenticatesAnMCPTokenFromTheTable(t *testing.T) {
+	ctx := context.Background()
+	repo := postgres.NewAPITokenRepo(apiTokensDB(t))
+	tok, secret, err := repo.CreateMCP(ctx, "analyst", []string{"runs", "sql"}, "costa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, other, err := repo.Create(ctx, "ci", "gateway", "ingest", "", "costa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := mcp.NewTokenAuth(repo, "engine-1", slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	p, err := auth.Authenticate(ctx, secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.TokenID != tok.ID || p.Name != "analyst" || strings.Join(p.Scopes, ",") != "runs,sql" {
+		t.Errorf("principal = %+v; want the token with its scopes", p)
+	}
+	if _, err := auth.Authenticate(ctx, other); !errors.Is(err, mcp.ErrNoToken) {
+		t.Errorf("a gateway's token: err = %v; want ErrNoToken", err)
+	}
+	if err := auth.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	list, err := repo.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range list {
+		if used := x.LastUsedAt != nil; used != (x.ID == tok.ID) {
+			t.Errorf("%s: used = %v; want only the mcp token marked", x.Name, used)
+		}
+	}
+	syncs, err := repo.Syncs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(syncs) != 1 || syncs[0].Kind != "mcp" || syncs[0].Owner != "engine" || syncs[0].Instance != "engine-1" || syncs[0].ConfirmedAt == nil {
+		t.Errorf("syncs = %+v; want the engine as one replica that confirmed the list", syncs)
+	}
+
+	if err := repo.Revoke(ctx, tok.ID, "costa"); err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auth.Authenticate(ctx, secret); !errors.Is(err, mcp.ErrNoToken) {
+		t.Errorf("after the revoke: err = %v; want ErrNoToken", err)
 	}
 }
