@@ -17,6 +17,13 @@ import (
 // token stops within it, the promise the gateways and the APIs already make.
 const TokensEvery = 30 * time.Second
 
+// missReread is how often a bearer that matches nothing may send the engine
+// back to the table. A token minted a moment ago is not in a list read before
+// it, and an operator who pastes it into a client must not get a 401 for half
+// a minute; a stream of wrong bearers, on the other hand, costs one query per
+// missReread and no more.
+const missReread = 2 * time.Second
+
 // maxUsedPerSync bounds one report of used tokens; the rest waits its turn.
 const maxUsedPerSync = 1000
 
@@ -56,9 +63,12 @@ type TokenAuth struct {
 	// costs one query.
 	load sync.Mutex
 
+	now func() time.Time
+
 	mu     sync.Mutex
 	list   []postgres.MCPToken
 	read   bool
+	readAt time.Time
 	used   map[string]bool
 	failed bool // a failure has been logged and no success since
 }
@@ -66,7 +76,7 @@ type TokenAuth struct {
 // NewTokenAuth is a TokenAuth over store. instance names this process among
 // the engine's replicas.
 func NewTokenAuth(store TokenStore, instance string, log *slog.Logger) *TokenAuth {
-	return &TokenAuth{store: store, instance: instance, log: log, used: map[string]bool{}}
+	return &TokenAuth{store: store, instance: instance, log: log, used: map[string]bool{}, now: time.Now}
 }
 
 // Authenticate answers which token bearer is, or ErrNoToken. It reads the
@@ -82,6 +92,20 @@ func (a *TokenAuth) Authenticate(ctx context.Context, bearer string) (Principal,
 		}
 	}
 	sum := sha256.Sum256([]byte(bearer))
+	if p, ok := a.match(sum); ok {
+		return p, nil
+	}
+	// Not in the list: wrong, or newer than the list.
+	if a.rereadAfterMiss(ctx) {
+		if p, ok := a.match(sum); ok {
+			return p, nil
+		}
+	}
+	return Principal{}, ErrNoToken
+}
+
+// match finds the token whose hash is sum and notes it as used.
+func (a *TokenAuth) match(sum [32]byte) (Principal, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	// EVERY ENTRY IS COMPARED, in constant time each: how long the answer
@@ -93,11 +117,26 @@ func (a *TokenAuth) Authenticate(ctx context.Context, bearer string) (Principal,
 		}
 	}
 	if found < 0 {
-		return Principal{}, ErrNoToken
+		return Principal{}, false
 	}
 	t := a.list[found]
 	a.used[t.ID] = true
-	return Principal{TokenID: t.ID, Name: t.Name, Scopes: append([]string(nil), t.Scopes...)}, nil
+	return Principal{TokenID: t.ID, Name: t.Name, Scopes: append([]string(nil), t.Scopes...)}, true
+}
+
+// rereadAfterMiss reads the list again unless it was read within missReread,
+// and says whether it did.
+func (a *TokenAuth) rereadAfterMiss(ctx context.Context) bool {
+	a.load.Lock()
+	defer a.load.Unlock()
+	a.mu.Lock()
+	fresh := a.now().Sub(a.readAt) < missReread
+	a.mu.Unlock()
+	if fresh {
+		return false
+	}
+	_, err := a.readList(ctx)
+	return err == nil
 }
 
 func (a *TokenAuth) firstRead(ctx context.Context) error {
@@ -122,7 +161,7 @@ func (a *TokenAuth) readList(ctx context.Context) (string, error) {
 		return "", err
 	}
 	a.mu.Lock()
-	a.list, a.read = list, true
+	a.list, a.read, a.readAt = list, true, a.now()
 	a.mu.Unlock()
 	return version, nil
 }

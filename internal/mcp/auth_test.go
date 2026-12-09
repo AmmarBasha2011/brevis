@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"brevis.sh/brevis/internal/infrastructure/postgres"
 	"brevis.sh/brevis/internal/mcp"
@@ -234,5 +235,55 @@ func TestAuthWithNoListSaysItCannotTell(t *testing.T) {
 	_, err := auth.Authenticate(ctx, secretA)
 	if err == nil || errors.Is(err, mcp.ErrNoToken) {
 		t.Errorf("err = %v; want an error that is not ErrNoToken", err)
+	}
+}
+
+// A TOKEN MINTED A MOMENT AGO WORKS WITHIN SECONDS, not at the next 30 s
+// refresh: a bearer that matches nothing sends the engine back to the table.
+// At most once per two seconds, so a stream of wrong bearers is one query per
+// two seconds and not one per request.
+func TestAuthANewTokenIsFoundOnAMissWithoutAQueryPerWrongBearer(t *testing.T) {
+	ctx := context.Background()
+	store := &authStore{}
+	store.set("v1", held("tok_1", "analyst", secretA, "runs"))
+	auth := newAuth(store)
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	auth.SetNow(func() time.Time { return now })
+	if _, err := auth.Authenticate(ctx, secretA); err != nil {
+		t.Fatal(err)
+	}
+
+	store.set("v2", held("tok_1", "analyst", secretA, "runs"), held("tok_2", "fresh", secretB, "workflows"))
+	// Right after a read, a miss is believed: the list is as new as it gets.
+	if _, err := auth.Authenticate(ctx, secretB); !errors.Is(err, mcp.ErrNoToken) {
+		t.Errorf("within two seconds of a read: err = %v; want ErrNoToken", err)
+	}
+	now = now.Add(3 * time.Second)
+	p, err := auth.Authenticate(ctx, secretB)
+	if err != nil || p.Name != "fresh" {
+		t.Fatalf("three seconds later: %+v, %v; want the new token found", p, err)
+	}
+	if store.reads != 2 {
+		t.Errorf("the table was read %d times; want the first read and one for the miss", store.reads)
+	}
+
+	now = now.Add(3 * time.Second)
+	for i := 0; i < 50; i++ {
+		if _, err := auth.Authenticate(ctx, "brv_wrong"); !errors.Is(err, mcp.ErrNoToken) {
+			t.Fatalf("a wrong bearer: %v", err)
+		}
+	}
+	if store.reads != 3 {
+		t.Errorf("fifty wrong bearers read the table %d times in all; want one more read, not fifty", store.reads)
+	}
+	// A hit never goes to the table.
+	for i := 0; i < 10; i++ {
+		now = now.Add(5 * time.Second)
+		if _, err := auth.Authenticate(ctx, secretA); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if store.reads != 3 {
+		t.Errorf("hits read the table: %d reads", store.reads)
 	}
 }
