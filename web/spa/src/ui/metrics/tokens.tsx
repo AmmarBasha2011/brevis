@@ -1,3 +1,4 @@
+import type { TokenKind } from "../../api/tokens";
 import { useFormat, useT } from "../../i18n";
 import { Lines, MinuteBars } from "./charts";
 import { Panel } from "./volume";
@@ -12,7 +13,7 @@ const COLOR = {
 };
 
 /** A token's page: the last 60 minutes of the requests made with it, what they got, and how long they took. */
-export function TokenPanel({ id, kind }: { id: string; kind: "gateway" | "endpoints" }) {
+export function TokenPanel({ id, kind }: { id: string; kind: TokenKind }) {
   const { t } = useT();
   const f = useFormat();
   const { rate, count } = useCounts();

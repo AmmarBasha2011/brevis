@@ -4,10 +4,17 @@ import { postJSON } from "./client";
 // The Tokens page's wire shapes (internal/api/tokens_api.go). A secret is in the answer of a create or a
 // rotate and nowhere else: callers keep it in component state only, never in the query cache.
 
+/** What an mcp token may do, in the server's order (internal/mcp/groups.go: Groups). */
+export const SCOPES = ["workflows", "runs", "catalog", "streams", "endpoints", "sql", "sql_write", "trigger", "schedule", "ingest"] as const;
+export type Scope = (typeof SCOPES)[number];
+/** The kinds a service fetches; an mcp token is the engine's own and names no service. */
+export type ServiceKind = "gateway" | "endpoints";
+export type TokenKind = ServiceKind | "mcp";
+
 export type TokenView = {
   id: string;
   name: string;
-  kind: "gateway" | "endpoints";
+  kind: TokenKind;
   owner: string;
   tenant: string;
   prefix: string;
@@ -18,6 +25,8 @@ export type TokenView = {
   previousUntil: string | null;
   /** Live replicas that have not confirmed a list newer than the token's last change: where it is not in force. */
   pending: string[];
+  /** An mcp token's scopes; empty on a service's token. */
+  scopes: string[];
 };
 export type SyncView = { kind: string; owner: string; instance: string; version: string; seenAt: string; stale: boolean };
 /** A service with more live pods (the metrics collector's count) than replicas that fetched their tokens lately. */
@@ -29,7 +38,7 @@ export type TokensList = {
   targets: { gateway: string[]; endpoints: string[] };
   tenants: string[];
 };
-export type NewToken = { name: string; kind: "gateway" | "endpoints"; owner: string; tenant: string };
+export type NewToken = { name: string; kind: ServiceKind; owner: string; tenant: string } | { name: string; kind: "mcp"; scopes: Scope[] };
 export type Issued = { token: TokenView; secret: string };
 
 /** The three writes. Each refreshes the list; the secret of a create or rotate is returned to the caller alone. */

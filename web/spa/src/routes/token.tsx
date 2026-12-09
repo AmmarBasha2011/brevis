@@ -25,7 +25,7 @@ export default function TokenRoute() {
   if (!operator) return <Page><PageHead title={t("tokens.title")} /><Empty msg={t("error.tokens_need_login")} /></Page>;
   if (q.isError || (q.data && !tk))
     return <Page><div className="pt-3"><Empty msg={q.isError ? <ErrorText error={q.error} /> : t("error.not_found")}>{back}</Empty></div></Page>;
-  const facts = tk ? [`${tk.kind} · ${tk.owner}`, tk.tenant, `${tk.prefix}…`].filter(Boolean) : [];
+  const facts = tk ? [`${tk.kind} · ${tk.owner}`, tk.tenant, tk.scopes.join(", "), `${tk.prefix}…`].filter(Boolean) : [];
   return (
     <Page>
       <PageHead

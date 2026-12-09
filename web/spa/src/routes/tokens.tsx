@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { ErrorText } from "../api/errors";
 import { useData } from "../api/live";
 import { useSession } from "../api/session";
-import { useTokenWrites, type NewToken, type SyncView, type TokenView, type TokensList } from "../api/tokens";
+import { SCOPES, useTokenWrites, type NewToken, type Scope, type SyncView, type TokenKind, type TokenView, type TokensList } from "../api/tokens";
 import { useT } from "../i18n";
 import { buttonClass } from "../ui/button";
 import { CopyButton } from "../ui/copy";
@@ -32,40 +32,65 @@ function Field({ id, label, children }: { id: string; label: string; children: R
   );
 }
 
-// The kind lives in the page, which needs it to know whether Create may be pressed (its button is in the dialog's foot).
-function CreateForm({ list, kind, onKind, onSubmit }: { list: TokensList; kind: NewToken["kind"]; onKind: (k: NewToken["kind"]) => void; onSubmit: (b: NewToken) => void }) {
+// The kind and the scopes live in the page, which needs them to know whether Create may be pressed (its button
+// is in the dialog's foot).
+function CreateForm({ list, kind, onKind, scopes, onScopes, onSubmit }: { list: TokensList; kind: TokenKind; onKind: (k: TokenKind) => void; scopes: Scope[]; onScopes: (s: Scope[]) => void; onSubmit: (b: NewToken) => void }) {
   const { t } = useT();
   const [name, setName] = useState("");
-  const owners = list.targets[kind];
+  const owners = kind === "mcp" ? [] : list.targets[kind];
   const [owner, setOwner] = useState(owners[0] ?? "");
   const [tenant, setTenant] = useState("");
-  const pick = (k: NewToken["kind"]) => (onKind(k), setOwner(list.targets[k][0] ?? ""), setTenant(""));
+  const pick = (k: TokenKind) => (onKind(k), onScopes([]), setOwner(k === "mcp" ? "" : (list.targets[k][0] ?? "")), setTenant(""));
+  // Writing by SQL needs SQL (internal/mcp/groups.go: CheckScopes), so the two move together.
+  const toggle = (s: Scope, on: boolean) => {
+    const next = new Set(scopes);
+    if (on) (next.add(s), s === "sql_write" && next.add("sql"));
+    else (next.delete(s), s === "sql" && next.delete("sql_write"));
+    onScopes(SCOPES.filter((x) => next.has(x)));
+  };
   return (
     <form
       id={FORM}
       onSubmit={(e) => {
         e.preventDefault();
-        onSubmit({ name, kind, owner, tenant: kind === "endpoints" ? tenant : "" });
+        if (kind !== "mcp") onSubmit({ name, kind, owner, tenant: kind === "endpoints" ? tenant : "" });
+        else if (scopes.length > 0) onSubmit({ name, kind, scopes });
       }}
     >
       <Field id="tk-name" label={t("tokens.field.name")}>
         <input id="tk-name" className={field} value={name} maxLength={80} required autoComplete="off" onChange={(e) => setName(e.target.value)} />
       </Field>
       <Field id="tk-kind" label={t("tokens.field.kind")}>
-        <select id="tk-kind" className={field} value={kind} onChange={(e) => pick(e.target.value as NewToken["kind"])}>
+        <select id="tk-kind" className={field} value={kind} onChange={(e) => pick(e.target.value as TokenKind)}>
           <option value="gateway">{t("tokens.kind.gateway")}</option>
           <option value="endpoints">{t("tokens.kind.endpoints")}</option>
+          <option value="mcp">{t("tokens.kind.mcp")}</option>
         </select>
       </Field>
-      <Field id="tk-owner" label={t("tokens.field.owner")}>
-        {owners.length === 0 ? (
-          <p id="tk-owner" className="text-[0.82rem] text-muted">{t(`tokens.none.${kind}`)}</p>
-        ) : (
-          <select id="tk-owner" className={field} value={owner} required onChange={(e) => setOwner(e.target.value)}>
-            {owners.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        )}
-      </Field>
+      {kind === "mcp" ? (
+        <fieldset className="mb-3">
+          <legend className="mb-1 block text-[0.78rem] text-muted">{t("tokens.field.scopes")}</legend>
+          <div className="flex flex-col gap-1.5">
+            {SCOPES.map((s) => (
+              <label key={s} className="flex items-baseline gap-2 text-[0.82rem] text-ink">
+                <input type="checkbox" className="translate-y-[1px] accent-ink" checked={scopes.includes(s)} onChange={(e) => toggle(s, e.target.checked)} />
+                <span className="font-mono text-[12px]">{s}</span>
+                <span className="text-muted">{t(`tokens.scope.${s}`)}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : (
+        <Field id="tk-owner" label={t("tokens.field.owner")}>
+          {owners.length === 0 ? (
+            <p id="tk-owner" className="text-[0.82rem] text-muted">{t(`tokens.none.${kind}`)}</p>
+          ) : (
+            <select id="tk-owner" className={field} value={owner} required onChange={(e) => setOwner(e.target.value)}>
+              {owners.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          )}
+        </Field>
+      )}
       {kind === "endpoints" && (
         <Field id="tk-tenant" label={t("tokens.field.tenant")}>
           <input id="tk-tenant" className={field} list="tk-tenants" value={tenant} required autoComplete="off" onChange={(e) => setTenant(e.target.value)} />
@@ -228,7 +253,8 @@ export default function TokensRoute() {
   const [typed, setTyped] = useState("");
   const close = () => (reset(), setView(null));
   const open = (v: View) => (reset(), setTyped(""), setView(v));
-  const [kind, setKind] = useState<NewToken["kind"]>("gateway");
+  const [kind, setKind] = useState<TokenKind>("gateway");
+  const [scopes, setScopes] = useState<Scope[]>([]);
   const issued = (r: { token: TokenView; secret: string } | undefined, name: string) => r && setView({ is: "secret", name, secret: r.secret });
 
   if (!on) return <Page><PageHead title={t("tokens.title")} /><Empty msg={t("error.tokens_need_login")} /></Page>;
@@ -244,8 +270,8 @@ export default function TokensRoute() {
   let foot: React.ReactNode = null;
   const cancel = <button type="button" className={buttonClass()} onClick={close}>{t("tokens.cancel")}</button>;
   if (view?.is === "create" && list) {
-    body = <CreateForm list={list} kind={kind} onKind={setKind} onSubmit={(b) => once((done) => w.create.mutate(b, { onSuccess: (r) => issued(r, b.name), onSettled: done }))} />;
-    foot = <>{cancel}<button type="submit" form={FORM} className={buttonClass("primary")} disabled={w.create.isPending || list.targets[kind].length === 0}>{t("tokens.create.submit")}</button></>;
+    body = <CreateForm list={list} kind={kind} onKind={setKind} scopes={scopes} onScopes={setScopes} onSubmit={(b) => once((done) => w.create.mutate(b, { onSuccess: (r) => issued(r, b.name), onSettled: done }))} />;
+    foot = <>{cancel}<button type="submit" form={FORM} className={buttonClass("primary")} disabled={w.create.isPending || (kind === "mcp" ? scopes.length === 0 : list.targets[kind].length === 0)}>{t("tokens.create.submit")}</button></>;
   } else if (view?.is === "rotate") {
     const tk = view.token;
     title = t("tokens.rotate.title", { name: tk.name });
@@ -264,7 +290,7 @@ export default function TokensRoute() {
 
   return (
     <Page>
-      <PageHead title={t("tokens.title")} actions={<button type="button" className={buttonClass("primary")} onClick={() => (setKind("gateway"), open({ is: "create" }))}>{t("tokens.new")}</button>} />
+      <PageHead title={t("tokens.title")} actions={<button type="button" className={buttonClass("primary")} onClick={() => (setKind("gateway"), setScopes([]), open({ is: "create" }))}>{t("tokens.new")}</button>} />
       <p className="mb-4 max-w-3xl text-[13.5px] text-muted">{t("tokens.lead")}</p>
       {(stale.length > 0 || silent.length > 0) && (
         <div role="status" className="mb-4 space-y-1 rounded-card border border-state-queued/40 bg-state-queued/10 px-3 py-2 text-[0.82rem] text-ink">
@@ -299,7 +325,10 @@ export default function TokensRoute() {
           {(list?.tokens ?? []).map((tk) => (
             <tr key={tk.id} className="align-middle">
               <Td edge="first"><Link to={`/tokens/${encodeURIComponent(tk.id)}`} className="font-medium text-ink hover:underline">{tk.name}</Link></Td>
-              <Td cls="font-mono text-[12px] whitespace-nowrap">{`${tk.kind} · ${tk.owner}`}</Td>
+              <Td cls="font-mono text-[12px]">
+                <span className="whitespace-nowrap">{`${tk.kind} · ${tk.owner}`}</span>
+                {tk.scopes.length > 0 && <span className="mt-0.5 block max-w-[20rem] text-[11.5px] text-muted">{tk.scopes.join(", ")}</span>}
+              </Td>
               <Td cls="font-mono text-[12px] max-[960px]:hidden">{tk.tenant || <span className="text-faint">—</span>}</Td>
               <Td cls="font-mono text-[12px] whitespace-nowrap max-[1180px]:hidden">{tk.prefix}…</Td>
               <Td cls="text-[12.5px] max-[960px]:hidden">{tk.lastUsedAt ? <ShortStamp at={tk.lastUsedAt} /> : <span className="text-faint">{t("tokens.never")}</span>}</Td>

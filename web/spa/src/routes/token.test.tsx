@@ -9,7 +9,7 @@ vi.mock("../live/connection", () => ({ subscribe: () => () => {}, isUp: () => tr
 
 const tk: TokenView = {
   id: "t1", name: "ci", kind: "gateway", owner: "ingest", tenant: "", prefix: "brv_abcd1234", createdAt: "2026-01-01T00:00:00Z",
-  rotatedAt: null, revokedAt: null, lastUsedAt: null, previousUntil: null, pending: [],
+  rotatedAt: null, revokedAt: null, lastUsedAt: null, previousUntil: null, pending: [], scopes: [],
 };
 let asked: string[];
 
