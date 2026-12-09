@@ -46,8 +46,8 @@ The token the scripts mint has the scopes `workflows`, `runs`, `catalog`,
 `streams`, `endpoints` and `sql`: it reads. (A token kept from before
 `endpoints` was added does not have it: delete `examples/mcp/.token` and the
 next run mints another.) The SQL service decides what a statement may
-do: a connection is read-only unless it is named in
-`BREVIS_SQL_SERVE_WRITES`.
+do: a connection is read-only unless its operator opened it to writes
+([`docs/MCP.md`](../../docs/MCP.md#sql) names the variable).
 
 **If your `.env.local` names the warehouse there, this token's statements are
 refused, the reads too** (`sql_write_not_allowed`): the engine does not read

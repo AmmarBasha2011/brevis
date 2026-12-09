@@ -53,7 +53,7 @@ func parseSchema(path string, doc map[string]any, depth int) (*Schema, error) {
 	sort.Strings(keys)
 	for _, key := range keys {
 		v, at := doc[key], join(path, key)
-		ok := true
+		var ok bool
 		switch key {
 		case "type":
 			s.Type, ok = v.(string)

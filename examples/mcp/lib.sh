@@ -81,12 +81,13 @@ mcp_warn_writable() {
   mcp_rpc tools/call '{"name":"sql_tree","arguments":{}}' | grep -q 'writable\\":true' || return 0
   cat >&2 <<TXT
 
-NOTE: the SQL connection here accepts writes (BREVIS_SQL_SERVE_WRITES), and
-this token has no sql_write scope, so every statement on it is refused with
+NOTE: the SQL connection here accepts writes (your .env.local opens it; the
+variable is the one docs/MCP.md names under "SQL"), and this token has no
+sql_write scope, so every statement on it is refused with
 sql_write_not_allowed, the reads too. Either:
 
-  - make the connection read-only: take BREVIS_SQL_SERVE_WRITES out of
-    .env.local, then: make serve-restart
+  - make the connection read-only: take that variable out of .env.local,
+    then: make serve-restart
   - or use a token that may write (it can change data):
     MCP_WRITE=1 make mcp-ask Q="..."
 
