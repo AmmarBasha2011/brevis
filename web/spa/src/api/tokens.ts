@@ -37,6 +37,8 @@ export type TokensList = {
   silent: SilentView[];
   targets: { gateway: string[]; endpoints: string[] };
   tenants: string[];
+  /** Whether this engine serves /mcp, under which name, and the tool groups its mcp.yml turns on. */
+  mcp: { enabled: boolean; name: string; groups: string[] };
 };
 export type NewToken = { name: string; kind: ServiceKind; owner: string; tenant: string } | { name: string; kind: "mcp"; scopes: Scope[] };
 export type Issued = { token: TokenView; secret: string };

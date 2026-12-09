@@ -413,3 +413,33 @@ func TestTheServiceSyncRefusesTheMCPKind(t *testing.T) {
 		t.Errorf("sync of kind mcp = %d %s; want a refusal and no token", rec.Code, rec.Body.String())
 	}
 }
+
+// THE TOKENS PAGE IS TOLD WHETHER /mcp IS SERVED, and with which groups: an
+// mcp token is minted there whatever mcp.yml says, so the page must be able
+// to say when it would reach nothing. Data, in the groups' own order.
+func TestTheTokensListSaysWhetherMCPIsOn(t *testing.T) {
+	list := func(ui *api.UI) map[string]any {
+		mux := http.NewServeMux()
+		ui.Registrar(mux)
+		r := httptest.NewRequest(http.MethodGet, "/api/tokens", nil)
+		r = r.WithContext(auth.IntoContext(r.Context(), "ana"))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, r)
+		var out map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || rec.Code != http.StatusOK {
+			t.Fatalf("%d %v %s", rec.Code, err, rec.Body)
+		}
+		return out["mcp"].(map[string]any)
+	}
+	base := func() *api.UI {
+		return api.NewUI(nil, nil, nil, nil, nil, nil, branding.Default(), slog.New(slog.DiscardHandler)).WithTokens(&tokensFake{})
+	}
+	if off := list(base()); off["enabled"] != false || off["name"] != "" || len(off["groups"].([]any)) != 0 {
+		t.Errorf("an engine with no mcp.yml = %v", off)
+	}
+	on := list(base().WithMCP(mcpConfig(t, "name: brevis-prod\ntools:\n  sql: true\n  runs: true\n  trigger: false\n"), mcpTokens{}))
+	groups, _ := json.Marshal(on["groups"])
+	if on["enabled"] != true || on["name"] != "brevis-prod" || string(groups) != `["runs","sql"]` {
+		t.Errorf("an engine with runs and sql on = %v", on)
+	}
+}

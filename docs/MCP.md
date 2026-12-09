@@ -100,6 +100,12 @@ here: `sql: true` without `BREVIS_SQL_SERVE_URL`, `endpoints: true` without
 
 Without `BREVIS_MCP_FILE` there is no MCP: `/mcp` answers 404.
 
+**The console says which it is.** The Tokens page shows whether the MCP server
+is on, under which name and with which groups, and marks, where an mcp
+token's scopes are chosen, the ones whose group the file keeps off: a token
+is minted there whatever the file says, and one that reaches nothing should
+not be a surprise.
+
 **To try it on your machine**, the local stack already has it on:
 `make up-data`, then `make mcp-demo` mints a token and walks the protocol, and
 `make mcp-ask Q="..."` puts a model in front of the same tools
