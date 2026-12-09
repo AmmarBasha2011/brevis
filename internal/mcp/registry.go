@@ -40,6 +40,10 @@ type Tool struct {
 	Route Route
 	// Hints, when nil, are the group's: a reading group is read-only.
 	Hints *Hints
+	// Rows names the field of the answer that is its list. An answer over
+	// the ceiling loses rows from there; a tool with none is refused whole
+	// (Fit).
+	Rows string
 }
 
 var toolName = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
@@ -214,7 +218,11 @@ func (r *Registry) Call(ctx context.Context, p Principal, name string, args json
 		if r.run == nil {
 			return Result{}, errors.New("mcp: no dispatcher")
 		}
-		return r.run(ctx, p, t, args)
+		res, err := r.run(ctx, p, t, args)
+		if err != nil {
+			return Result{}, err
+		}
+		return Fit(res, r.cfg.MaxResponseBytes, t.Rows), nil
 	}
 	return Result{}, ErrUnknownTool
 }

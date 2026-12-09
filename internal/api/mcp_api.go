@@ -119,8 +119,18 @@ func (u *UI) mcpDispatch(ctx context.Context, p mcp.Principal, t mcp.Tool, args 
 	}
 	rec := &mcpCapture{header: http.Header{}, status: http.StatusOK}
 	u.mux.ServeHTTP(rec, req)
+	if rec.over {
+		// Too large to hold, let alone to cut by rows.
+		return mcp.TooLarge(rec.size, mcpCaptureBytes), nil
+	}
 	return mcp.Result{Text: strings.TrimSpace(rec.body.String()), IsError: rec.status >= 300}, nil
 }
+
+// mcpCaptureBytes is the most of a route's answer the engine holds in memory
+// for one tool call. It is well over the ceiling of what a tool may answer
+// (mcp.yml, at most 1 MiB): a list over that ceiling is read whole so it can
+// be cut by rows, and this bounds what "whole" may cost.
+const mcpCaptureBytes = 16 << 20
 
 // mcpCapture is the ResponseWriter of an inner request: the status and the
 // body, kept for the tool's answer.
@@ -129,6 +139,10 @@ type mcpCapture struct {
 	status int
 	wrote  bool
 	body   bytes.Buffer
+	// size is every byte the route wrote; over is set once it passed
+	// mcpCaptureBytes, and the body is dropped from then on.
+	size int
+	over bool
 }
 
 func (c *mcpCapture) Header() http.Header { return c.header }
@@ -141,5 +155,12 @@ func (c *mcpCapture) WriteHeader(status int) {
 
 func (c *mcpCapture) Write(b []byte) (int, error) {
 	c.wrote = true
+	c.size += len(b)
+	if c.over || c.size > mcpCaptureBytes {
+		// The handler is told the write worked: it is not its mistake.
+		c.over = true
+		c.body.Reset()
+		return len(b), nil
+	}
 	return c.body.Write(b)
 }

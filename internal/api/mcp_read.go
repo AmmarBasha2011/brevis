@@ -22,6 +22,7 @@ func mcpReadTools() []mcp.Tool {
 				"page":    {Type: "integer", Description: "The page to read, from 1.", Minimum: mcp.Bound(1)},
 			}},
 			Route: mcp.Route{Method: "GET", Path: "/api/workflows", Query: []string{"q", "state", "tag", "project", "page"}},
+			Rows:  "rows",
 		},
 	}
 }

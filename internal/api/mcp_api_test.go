@@ -1,8 +1,10 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,6 +15,7 @@ import (
 	"brevis.sh/brevis/internal/api"
 	"brevis.sh/brevis/internal/auth"
 	"brevis.sh/brevis/internal/branding"
+	"brevis.sh/brevis/internal/infrastructure/postgres"
 	"brevis.sh/brevis/internal/mcp"
 )
 
@@ -417,5 +420,54 @@ func TestMCPEveryToolNamesARegisteredRoute(t *testing.T) {
 	if err := api.MCPRoutesRegistered(mux, []mcp.Tool{renamed}); err == nil ||
 		!strings.Contains(err.Error(), renamed.Name) || !strings.Contains(err.Error(), "GET /api/pipelines") {
 		t.Errorf("a tool whose route is gone: %v; want the tool and the route named", err)
+	}
+}
+
+// A route that answers more than the engine will hold for one call is
+// refused with its size, and not kept in memory to be cut.
+func TestMCPDispatchRefusesAnAnswerTooLargeToHold(t *testing.T) {
+	mux := http.NewServeMux()
+	chunk := bytes.Repeat([]byte("x"), 1<<20)
+	mux.HandleFunc("GET /test/huge", func(w http.ResponseWriter, _ *http.Request) {
+		for i := 0; i < 17; i++ {
+			_, _ = w.Write(chunk)
+		}
+	})
+	run := api.MCPDispatcherOver(mux, slog.New(slog.DiscardHandler))
+	huge := mcp.Tool{Name: "huge", Group: mcp.GroupRuns, Description: "Huge.", Input: &mcp.Schema{Type: "object"},
+		Route: mcp.Route{Method: "GET", Path: "/test/huge"}}
+	res, err := run(context.Background(), mcp.Principal{Name: "analyst"}, huge, json.RawMessage(`{}`))
+	if err != nil || !res.IsError || res.Text != `{"bytes":17825792,"error":"response_too_large","maxBytes":16777216}` {
+		t.Errorf("result = %.120s (isError %v), %v; want it refused with its size", res.Text, res.IsError, err)
+	}
+}
+
+// The file's ceiling reaches a real tool: a list over it comes back cut by
+// rows, valid JSON, saying so.
+func TestMCPAListOverTheCeilingIsCutByRows(t *testing.T) {
+	many := make([]postgres.WorkflowSummary, 25)
+	for i := range many {
+		many[i] = postgres.WorkflowSummary{Slug: fmt.Sprintf("workflow_%02d_%s", i, strings.Repeat("x", 900)), Project: "analytics"}
+	}
+	one, every := 0, 0
+	ui := api.NewUI(readsFake{workflows: many}, mapDefs{one: &one, every: &every}, nil, nil, nil, catalogFake{}, branding.Default(), slog.New(slog.DiscardHandler))
+	s := mcpEngineOf(t, ui, mcpConfig(t, "name: brevis\ntools:\n  workflows: true\nlimits:\n  max_response_bytes: 16KiB\n"),
+		mcpTokens{scopes: []string{"workflows"}})
+	text, isError := toolText(t, rpc(t, s, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_workflows"}}`))
+	if isError || len(text) > 16<<10 {
+		t.Fatalf("%d bytes, isError %v: %.200s", len(text), isError, text)
+	}
+	var body struct {
+		Rows          []struct{ Slug string }
+		Truncated     bool
+		TruncatedRows int
+		Total         int
+	}
+	if err := json.Unmarshal([]byte(text), &body); err != nil {
+		t.Fatalf("not JSON: %v", err)
+	}
+	if !body.Truncated || len(body.Rows) == 0 || len(body.Rows)+body.TruncatedRows != 25 || body.Total != 25 {
+		t.Errorf("%d rows kept, %d left out, truncated %v, total %d; want a cut list that adds up to 25",
+			len(body.Rows), body.TruncatedRows, body.Truncated, body.Total)
 	}
 }
