@@ -14,7 +14,7 @@ the versions follow [SemVer](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [0.36.0] — 2026-12-09
 
 ### Added: a stream can ask to be an MCP tool
 

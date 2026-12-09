@@ -13,8 +13,8 @@ GET /v1/orders?period=today  →  key → tenant  →  {{ x }} as $1, never as t
 docker run -p 8080:8080 \
   -v ./api:/etc/brevis:ro \
   -e WAREHOUSE_DSN=postgres://reader:...@db:5432/warehouse \
-  -e BREVIS_API_KEYS="$(echo "$KEY" | docker run -i --rm brevissh/brevis-sql-api:0.10.0 key hash --tenant acme)" \
-  brevissh/brevis-sql-api:0.10.0 \
+  -e BREVIS_API_KEYS="$(echo "$KEY" | docker run -i --rm brevissh/brevis-sql-api:0.11.0 key hash --tenant acme)" \
+  brevissh/brevis-sql-api:0.11.0 \
   serve --config /etc/brevis/api.yaml --connections /etc/brevis/brevis.yaml --addr :8080
 ```
 
@@ -22,6 +22,7 @@ docker run -p 8080:8080 \
 
 | tag | carries |
 |---|---|
+| `0.11.0` | `mcp:` on an endpoint: it becomes a tool of the engine's MCP endpoint; `description` on a parameter |
 | `0.10.0` | `GET /openapi.json`: the endpoints as an OpenAPI 3.1 document, generated from the running file |
 | `0.9.0` | `listen.auth.tokens_from`: keys minted in the console, with per-token metrics |
 | `0.8.1` | a Postgres read stops at the response size instead of buffering every row first |

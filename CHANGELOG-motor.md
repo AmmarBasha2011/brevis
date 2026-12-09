@@ -16,11 +16,11 @@ The engine's tag is `vX.Y.Z`, with no prefix; the SDK's carries `sdk/`.
 
 ---
 
-## [Unreleased]
+## [0.49.0] — 2026-12-09
 
 ### Added: an MCP endpoint, off until a file and a token turn it on
 
-- **`POST /mcp`** serves the Model Context Protocol (JSON-RPC 2.0, one request per POST, no session and no stream; versions `2025-06-18`, `2025-03-26`, `2024-11-05`), so an agent reads Brevis as the console does. Each tool is one of the engine's own routes, called in-process as the operator `mcp:<token name>`; nothing is implemented twice. Today there is one tool, `list_workflows`. [`docs/MCP.md`](docs/MCP.md).
+- **`POST /mcp`** serves the Model Context Protocol (JSON-RPC 2.0, one request per POST, no session and no stream; versions `2025-06-18`, `2025-03-26`, `2024-11-05`), so an agent reads Brevis as the console does. Each tool is one of the engine's own routes, called in-process as the operator `mcp:<token name>`; nothing is implemented twice. [`docs/MCP.md`](docs/MCP.md).
 - **`BREVIS_MCP_FILE`** names an `mcp.yml` (the server's name, its instructions, the groups of tools that are on, the response ceiling). Unset, `/mcp` answers 404. The file is read once and strictly: an unknown key or group, or a group that cannot work here (`sql` without `BREVIS_SQL_SERVE_URL`, `endpoints` without `BREVIS_ENDPOINTS_URLS`, `sql_write` without `sql`), stops the engine with the key named.
 - **A third kind of token, `mcp`, with scopes.** Minted, rotated and revoked on the console's Tokens page; its scopes are the ten groups (`workflows`, `runs`, `catalog`, `streams`, `endpoints`, `sql`, `sql_write`, `trigger`, `schedule`, `ingest`), at least one, and `sql_write` needs `sql`. A tool is reached only when its group is on in the file AND is one of the token's scopes; any other tool is not listed and answers as one that does not exist. The engine checks these tokens itself, from a list it re-reads every 30 seconds: a revocation takes effect within that.
 - **No answer goes over `limits.max_response_bytes`** (default `256KiB`, from `16KiB` to `1MiB`): a list is cut from the end and says so (`truncated`, `truncatedRows`); anything else becomes `response_too_large`.

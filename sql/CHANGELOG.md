@@ -17,7 +17,7 @@ and the versions follow [SemVer](https://semver.org/).
 
 ---
 
-## [Unreleased]
+## [0.11.0] — 2026-12-09
 
 ### Added: an endpoint can ask to be an MCP tool
 
