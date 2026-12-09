@@ -131,10 +131,16 @@ services:
       # one needs the console's login, so on the open console of a plain
       # `make up` the route exists and nobody can use it. `make mcp-demo`
       # walks it; docs/MCP.md.
-      BREVIS_MCP_FILE: /etc/brevis/mcp.yml
+      #
+      # Two files, because `sql: true` without BREVIS_SQL_SERVE_URL stops the
+      # engine: mcp.yml for the empty platform, mcp.sql.yml (the same, plus
+      # SQL) once `make up-data` has made the login and the SQL service. The
+      # Makefile picks; by hand it is this variable.
+      BREVIS_MCP_FILE: ${BREVIS_MCP_FILE:-/etc/brevis/mcp.yml}
     ports: ["${BREVIS_API_PORT:-8080}:8080"]
     volumes:
       - ./examples/mcp/mcp.yml:/etc/brevis/mcp.yml:ro
+      - ./examples/mcp/mcp.sql.yml:/etc/brevis/mcp.sql.yml:ro
     # The customer's visual identity. Commented out because the default
     # installation has no file at all — uncomment after copying
     # `brand.example.yaml` to `brand.yaml`. Read-only: the API never writes to

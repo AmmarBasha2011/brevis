@@ -1,2 +1,3 @@
-# The mcp token demo.sh mints: a secret of this machine's stack.
+# The mcp tokens the scripts mint: secrets of this machine's stack.
 .token
+.token.write

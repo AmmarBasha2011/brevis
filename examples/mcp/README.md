@@ -1,30 +1,77 @@
 # MCP: an agent reading the local stack
 
 The engine serves the Model Context Protocol on `POST /mcp`
-([`docs/MCP.md`](../../docs/MCP.md)). This example is the file that switches
-it on in the local stack, and a script that walks it end to end.
+([`docs/MCP.md`](../../docs/MCP.md)). This example is the files that switch it
+on in the local stack, a script that walks the protocol by hand, and one that
+puts a model in front of it.
 
 ```bash
-make up-data     # the stack, with a console login and a project in it
-make mcp-demo    # mints an mcp token and calls /mcp with it
+make up-data     # the stack: a console login, a demo warehouse (Postgres), the SQL service, a project
+make up-run      # one run of daily_sales, so the warehouse has rows
+make mcp-demo    # mints an mcp token and calls /mcp with it, by curl
+make mcp-ask Q="which workflows exist, and when did each last run?"
 ```
 
-`make up` is enough for the route to exist, but **minting a token needs the
-console's login**, which `make up-data` makes (`.env.local`, never committed).
-On a stack with no project, `list_workflows` answers an empty list.
+`make mcp-ask` runs [Claude Code](https://claude.com/claude-code) headless with
+the stack's MCP tools **and nothing else** (no shell, no files, no other MCP
+server), so whatever it answers came through `/mcp`. It uses your own Claude
+Code login; no API key is read or written. `MODEL=sonnet make mcp-ask Q=...`
+picks the model. After the answer it prints the tools the model called, from
+the API's audit lines.
+
+A plain `make up` is enough for the route to exist, but **minting a token
+needs the console's login**, which `make up-data` makes (`.env.local`, never
+committed), and the SQL tools need its SQL service.
 
 ## What is here
 
 | | |
 |---|---|
-| [`mcp.yml`](mcp.yml) | what `/mcp` serves: the four read groups on, everything that acts off. The root `docker-compose.yml` mounts it into the API and sets `BREVIS_MCP_FILE` |
-| [`demo.sh`](demo.sh) | signs in, mints a token with the scopes `workflows`, `runs`, `catalog` and `streams`, then `initialize`, `tools/list`, `tools/call`, a tool the token cannot reach, and a request with no token |
+| [`mcp.yml`](mcp.yml) | what `/mcp` serves on the empty platform of a plain `make up`: the four read groups |
+| [`mcp.sql.yml`](mcp.sql.yml) | the same plus `sql` and `sql_write`, served once `.env.local` exists (it is what sets `BREVIS_SQL_SERVE_URL`, and `sql: true` without it stops the engine) |
+| [`demo.sh`](demo.sh) | `make mcp-demo`: `initialize`, `tools/list`, `list_workflows`, `sql_tree`, a tool the token cannot reach, a request with no token |
+| [`ask.sh`](ask.sh) | `make mcp-ask`: a model with these tools and no other |
+| [`lib.sh`](lib.sh) | what both share: the token, minted once with the console's login |
+
+The root `docker-compose.yml` mounts both files into the API, and the Makefile
+points `BREVIS_MCP_FILE` at one of them.
 
 The token is written to `examples/mcp/.token` (ignored by git, mode 600) and
-reused by the next run. It is listed on the console's **Tokens** page; revoke
-it there and the next `make mcp-demo` mints another.
+reused. It is listed on the console's **Tokens** page; revoke it there and the
+next run mints another.
 
-## Connect a client
+## Reading, and the connection that accepts writes
+
+The token the scripts mint has the scopes `workflows`, `runs`, `catalog`,
+`streams` and `sql`: it reads. The SQL service decides what a statement may
+do: a connection is read-only unless it is named in
+`BREVIS_SQL_SERVE_WRITES`.
+
+**If your `.env.local` names the warehouse there, this token's statements are
+refused, the reads too** (`sql_write_not_allowed`): the engine does not read
+SQL, so it keeps a token without `sql_write` off a connection that accepts
+writes, whatever the statement says. The scripts say so when they see it. Two
+ways on:
+
+```bash
+# the connection read-only again: take BREVIS_SQL_SERVE_WRITES out of .env.local, then
+make serve-restart
+
+# or a second token, with sql_write, which can change the demo warehouse
+MCP_WRITE=1 make mcp-ask Q="how many rows does each table have?"
+```
+
+`MCP_WRITE=1` keeps its token apart, in `examples/mcp/.token.write`.
+
+## Things to ask
+
+```bash
+make mcp-ask Q="how many rows does each table in the warehouse have?"
+make mcp-ask Q="what were the three best-selling SKUs, and which workflow loaded that table?"
+make mcp-ask Q="trigger a run of daily_sales"     # it cannot: no such tool for this token
+```
+
+## Connect your own client
 
 ```bash
 export BREVIS_MCP_TOKEN=$(cat examples/mcp/.token)
@@ -37,10 +84,11 @@ and the same header.
 
 ## Change what it serves
 
-Edit `mcp.yml` and recreate the API, which reads the file once at start:
+Edit the served file and recreate the API, which reads it once at start.
+Through `make`, so the API keeps its login and its file:
 
 ```bash
-docker compose up -d --force-recreate api
+make up
 ```
 
 A file that is wrong stops the API and names the key
@@ -51,7 +99,7 @@ does not gain it; mint another on the Tokens page with that scope.
 ## What you can watch
 
 ```bash
-docker compose logs api | grep 'mcp call'     # one line per tool call: token, tool, outcome, ms
+docker compose logs api | grep 'mcp call'     # one line per tool call: token, tool, outcome, ms, and a query's statement
 ```
 
 The traffic chart on the token's page stays empty here: it is drawn from pods
