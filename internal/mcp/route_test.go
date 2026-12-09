@@ -185,3 +185,26 @@ func TestRouteRenamesAnArgumentAndKeepsALocalOne(t *testing.T) {
 		t.Error("a rename of no argument was registered")
 	}
 }
+
+// A TOOL MADE FROM DATA holds part of its own path: the placeholder is the
+// tool's, never the agent's, so no argument can aim it at another endpoint.
+// And a route that takes its arguments as text under one key gets them so.
+func TestRouteHoldsAFixedPlaceholderAndNestsTheBody(t *testing.T) {
+	rt := mcp.Route{Method: "POST", Path: "/api/endpoints/{api}/{name}/call",
+		Fixed: map[string]string{"api": "metrics-api", "name": "clicks"},
+		Body:  []string{"days", "all", "campaign"}, BodyUnder: "params"}
+	req, err := rt.Request(context.Background(), json.RawMessage(`{"days":30,"all":true,"campaign":"spring sale"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(req.Body)
+	if req.URL.Path != "/api/endpoints/metrics-api/clicks/call" ||
+		string(body) != `{"params":{"all":"true","campaign":"spring sale","days":"30"}}` {
+		t.Errorf("%s %s", req.URL.Path, body)
+	}
+	if req, _ := rt.Request(context.Background(), json.RawMessage(`{}`)); req != nil {
+		if body, _ := io.ReadAll(req.Body); string(body) != `{"params":{}}` {
+			t.Errorf("no arguments: %s", body)
+		}
+	}
+}

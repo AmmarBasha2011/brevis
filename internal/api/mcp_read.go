@@ -256,9 +256,4 @@ var mcpNoTool = map[string]string{
 	"GET /api/metrics/tokens":      "credentials are managed by people, in the console",
 
 	"GET /api/sql/tree": "sql_tree reads /api/sql/state, which holds this and the connections",
-
-	"GET /api/endpoints":                      "the endpoints module: a tool per published endpoint",
-	"GET /api/endpoints/metrics":              "the endpoints module",
-	"GET /api/endpoints/{api}/{name}":         "the endpoints module",
-	"GET /api/endpoints/{api}/{name}/metrics": "the endpoints module",
 }

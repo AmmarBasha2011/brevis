@@ -33,6 +33,9 @@ ceiling, the audit trail, and these tools:
 | `streams` | `list_streams`, `get_stream` | the gateways' streams as declared: schema, batching, destinations, dead letter |
 | | `list_stream_metrics`, `get_stream_metrics` | their live volume per minute (never the events) |
 | | `list_loads`, `get_load` | the steps that write a destination, and a step's configuration |
+| `endpoints` | `list_endpoints`, `get_endpoint` | the published endpoints, and one's contract: parameters, limits, what its SQL reads, how it is cached |
+| | `list_endpoint_metrics`, `get_endpoint_metrics` | their live traffic per minute |
+| | `endpoint_<api>_<name>` | **one tool per endpoint that asked to be one**: calls it and answers its rows |
 | `sql` | `sql_tree` | the connections that can be queried, and one's schemas and tables |
 | | `sql_describe` | a table's columns |
 | | `sql_query` | one statement, run by `brevis-sql serve` |
@@ -49,9 +52,8 @@ a file in your repository) no tool reaches either.
 `get_run_log` answers `{"totalLines", "omittedLines", "text"}`: the log is
 kept from its end, since that is where a run says how it finished.
 
-The groups `endpoints`, `trigger`, `schedule` and `ingest` are accepted by the
-file and by a token, and have no tools yet; turning one on is harmless and
-offers nothing.
+The groups `trigger`, `schedule` and `ingest` are accepted by the file and by a
+token, and have no tools yet; turning one on is harmless and offers nothing.
 
 ## Turn it on
 
@@ -167,6 +169,56 @@ from the end and says so: `"truncated": true` and `"truncatedRows": <n>` beside
 the rows that fit. Ask for the next page or narrow the filter. An answer that
 is not a list, or that does not fit even empty, becomes
 `{"error":"response_too_large","bytes":<n>,"maxBytes":<n>}` with `isError`.
+
+## Endpoints as tools
+
+An endpoint of `brevis-sql-api` ([`ENDPOINTS.md`](ENDPOINTS.md)) is already
+what a tool is: a name, typed parameters, a prepared read-only query, limits
+and a cache. It becomes a tool when its owner says so, in its own YAML:
+
+```yaml
+endpoints:
+  - name: clicks
+    path: /v1/clicks
+    mcp:
+      description: >-
+        Clicks per day for one campaign. Use it for trend questions.
+    params:
+      campaign: {type: string, max_len: 64, required: true, description: Campaign slug.}
+      period: {ref: period}
+    sql_file: endpoints/clicks.sql
+```
+
+- **It is opt-in, per endpoint.** No `mcp:` block, no tool: publishing an API
+  never hands its endpoints to agents by accident. The description is
+  required (an agent chooses a tool by it) and is at most 1024 characters; a
+  parameter's `description` is optional, at most 256.
+- **The tool is `endpoint_<api>_<name>`**, lowercase, anything outside
+  `a-z0-9` an underscore: `clicks` of `metrics-api` is
+  `endpoint_metrics_api_clicks`. Two endpoints that come to one name are one
+  tool, and a line in the engine's log names the one left out.
+- **Its arguments are the endpoint's parameters**, with the type, bounds,
+  values and default the API declares: the same schema `GET /openapi.json`
+  tells an HTTP client. An argument off that schema never reaches the API.
+- **Publishing is all it takes.** The list is read when an agent asks for it,
+  so `brevis endpoints publish` adds and removes tools with no restart. A
+  client that cached `tools/list` sees the change when it lists again.
+- **It exists where the engine can call the API**: the group `endpoints` on,
+  the scope `endpoints` on the token, the API's address in
+  `BREVIS_ENDPOINTS_URLS` and a key in `BREVIS_ENDPOINTS_KEY`. It is the
+  console's "Try it", called by an agent: the same route, the same limits,
+  the same cache.
+- **It answers** `{"status", "cache", "millis", "columns", "rows",
+  "truncated", "error"}`. The API's own refusal (a `400` for a value it does
+  not take, a `429`) comes back with `isError` and the API's message.
+
+**As whom.** The engine calls the API with its one key, so **every agent reads
+as that key's tenant**: an mcp token chooses which tools, never which tenant.
+That is right for an operator's own agents and for endpoints declared
+`tenant: none`. It is not a way to hand one customer's agent its own slice:
+give that customer a key of the API, which is what the keys are for. An
+endpoint that must not be read as the engine's tenant by whoever holds an
+`endpoints` token simply has no `mcp:` block.
 
 ## SQL
 

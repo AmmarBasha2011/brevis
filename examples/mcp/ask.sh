@@ -36,4 +36,4 @@ claude -p "$Q" \
 echo >&2
 echo "what it called (the API's audit lines since the question):" >&2
 docker compose logs --since "$asked" api 2>/dev/null | grep 'mcp call' \
-  | sed -E 's/.*(tool=[a-z_]+).*(outcome=[a-z]+) (ms=[0-9]+).*/  \1 \2 \3/' >&2 || true
+  | sed -E 's/.*(tool=[a-z0-9_]+).*(outcome=[a-z]+) (ms=[0-9]+).*/  \1 \2 \3/' >&2 || true

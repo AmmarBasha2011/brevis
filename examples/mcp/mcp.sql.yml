@@ -11,6 +11,8 @@ instructions: |
   table's columns with sql_describe, then run one statement with sql_query.
   Aggregate in SQL and select only the columns you need. Say which workflow
   wrote a table when it matters; list_destinations has that.
+  When a tool named endpoint_... answers the question, call it instead of
+  writing SQL: it is the prepared, cached answer its owner published.
   To explain a run, read get_run for its steps and get_run_log for what they
   printed. To explain a workflow, get_workflow has its YAML.
 
@@ -26,7 +28,9 @@ tools:
   # token without it is kept off a connection that accepts writes, whatever
   # the statement says. MCP_WRITE=1 mints one that has it.
   sql_write: true
-  endpoints: false
+  # Read the published endpoints, and call the ones whose YAML has an `mcp:`
+  # block (examples/endpoints/api.yaml): each is a tool, endpoint_<api>_<name>.
+  endpoints: true
   trigger: false
   schedule: false
   ingest: false

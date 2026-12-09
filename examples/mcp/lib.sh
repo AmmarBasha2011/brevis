@@ -6,13 +6,13 @@ TOKEN_FILE=examples/mcp/.token
 # Every group an agent on this stack may use. A scope whose group is off in
 # the served mcp.yml reaches nothing, so asking for sql costs nothing on a
 # stack without a SQL service.
-SCOPES='["workflows","runs","catalog","streams","sql"]'
+SCOPES='["workflows","runs","catalog","streams","endpoints","sql"]'
 # MCP_WRITE=1 is a second token, with sql_write as well: the only kind whose
 # statements reach a connection the SQL service opened to writes
 # (BREVIS_SQL_SERVE_WRITES). It can change data; it is asked for, never the
 # default, and kept in a file of its own.
 if [ "${MCP_WRITE:-}" = 1 ]; then
-  SCOPES='["workflows","runs","catalog","streams","sql","sql_write"]'
+  SCOPES='["workflows","runs","catalog","streams","endpoints","sql","sql_write"]'
   TOKEN_FILE=examples/mcp/.token.write
 fi
 

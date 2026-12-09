@@ -46,10 +46,16 @@ func (u *UI) WithMCP(cfg *mcp.Config, tokens MCPAuth) *UI {
 	}
 	u.mcpTools = mcp.NewRegistry(cfg, u.mcpDispatch, u.log)
 	u.mcpTools.Observe = u.mcpAudit
-	if err := u.mcpTools.Add(append(mcpReadTools(), u.mcpSQLTools()...)...); err != nil {
+	if err := u.mcpTools.Add(u.mcpStaticTools()...); err != nil {
 		panic(err)
 	}
+	u.mcpTools.AddDynamic(u.mcpEndpointTools)
 	return u
+}
+
+// mcpStaticTools is every tool that exists whatever is published.
+func (u *UI) mcpStaticTools() []mcp.Tool {
+	return append(append(mcpReadTools(), mcpEndpointsTools()...), u.mcpSQLTools()...)
 }
 
 func (u *UI) registerMCP(mux *http.ServeMux) {

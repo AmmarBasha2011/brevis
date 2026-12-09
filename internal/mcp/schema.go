@@ -34,6 +34,10 @@ type Schema struct {
 	Minimum, Maximum *float64
 	// MaxLength bounds a string, in characters (0 is no bound).
 	MaxLength int
+	// Format and Default are told to the caller and not enforced here: the
+	// route behind the tool is what reads a date or applies a default.
+	Format  string
+	Default any
 }
 
 // Bound is a Minimum or a Maximum.
@@ -73,6 +77,12 @@ func (s *Schema) MarshalJSON() ([]byte, error) {
 	}
 	if s.MaxLength > 0 {
 		out["maxLength"] = s.MaxLength
+	}
+	if s.Format != "" {
+		out["format"] = s.Format
+	}
+	if s.Default != nil {
+		out["default"] = s.Default
 	}
 	return json.Marshal(out)
 }

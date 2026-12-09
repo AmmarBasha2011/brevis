@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // Endpoints is what `brevis-sql-api describe` prints: an API file as it
@@ -42,7 +43,25 @@ type Endpoint struct {
 	Limits EndpointLimits    `json:"limits"`
 	Reads  []string          `json:"reads"`
 	Notes  map[string]string `json:"notes,omitempty"`
+	// MCP is the endpoint's `mcp:` block: present, the endpoint is a tool
+	// of /mcp. A manifest printed before the block existed has none, and
+	// is still version 1.
+	MCP *EndpointMCP `json:"mcp,omitempty"`
 }
+
+// EndpointMCP is what makes an endpoint a tool: what an agent reads to
+// choose it.
+type EndpointMCP struct {
+	Description string `json:"description"`
+}
+
+// The most a description holds, in characters: brevis-sql-api's own bounds
+// (sql/internal/api: maxMCPDescription, maxParamDescription), held again
+// here because a manifest is input and its author is not this engine.
+const (
+	maxToolDescription  = 1024
+	maxParamDescription = 256
+)
 
 // EndpointParam is one parameter as a caller sees it.
 type EndpointParam struct {
@@ -54,6 +73,8 @@ type EndpointParam struct {
 	Min      *int64   `json:"min,omitempty"`
 	Max      *int64   `json:"max,omitempty"`
 	MaxLen   int      `json:"max_len,omitempty"`
+	// Description says what the parameter is, to a caller.
+	Description string `json:"description,omitempty"`
 }
 
 // EndpointLimits are an endpoint's effective limits.
@@ -144,6 +165,17 @@ func ParseEndpoints(data []byte) (Endpoints, error) {
 					return Endpoints{}, err
 				}
 			}
+			if err := cleanDescription(pw+"'s description", p.Description, maxParamDescription); err != nil {
+				return Endpoints{}, err
+			}
+		}
+		if e.MCP != nil {
+			if strings.TrimSpace(e.MCP.Description) == "" {
+				return Endpoints{}, fmt.Errorf("%s: its mcp block has no description", where)
+			}
+			if err := cleanDescription(where+"'s mcp description", e.MCP.Description, maxToolDescription); err != nil {
+				return Endpoints{}, err
+			}
 		}
 		if err := nameIsClean(where+"'s timeout", e.Limits.Timeout); err != nil {
 			return Endpoints{}, err
@@ -168,6 +200,22 @@ func cleanNotes(where string, notes map[string]string) error {
 		if FindSecretInText("", note) != nil {
 			return fmt.Errorf("a note of %s carries a credential", where)
 		}
+	}
+	return nil
+}
+
+// cleanDescription holds a description to the rules of a note: free text an
+// agent and an operator will read, so nothing that looks like a credential,
+// no control character, and a bound.
+func cleanDescription(what, text string, max int) error {
+	if utf8.RuneCountInString(text) > max {
+		return fmt.Errorf("%s is over %d characters", what, max)
+	}
+	if strings.ContainsFunc(text, func(r rune) bool { return r < ' ' && r != '\n' && r != '\t' || r == 0x7f }) {
+		return fmt.Errorf("%s holds a control character", what)
+	}
+	if FindSecretInText("", text) != nil {
+		return fmt.Errorf("%s carries a credential", what)
 	}
 	return nil
 }

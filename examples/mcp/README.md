@@ -28,7 +28,7 @@ committed), and the SQL tools need its SQL service.
 | | |
 |---|---|
 | [`mcp.yml`](mcp.yml) | what `/mcp` serves on the empty platform of a plain `make up`: the four read groups |
-| [`mcp.sql.yml`](mcp.sql.yml) | the same plus `sql` and `sql_write`, served once `.env.local` exists (it is what sets `BREVIS_SQL_SERVE_URL`, and `sql: true` without it stops the engine) |
+| [`mcp.sql.yml`](mcp.sql.yml) | the same plus `endpoints`, `sql` and `sql_write`, served once `.env.local` exists (it is what sets `BREVIS_SQL_SERVE_URL`, and `sql: true` without it stops the engine) |
 | [`demo.sh`](demo.sh) | `make mcp-demo`: `initialize`, `tools/list`, `list_workflows`, `sql_tree`, a tool the token cannot reach, a request with no token |
 | [`ask.sh`](ask.sh) | `make mcp-ask`: a model with these tools and no other |
 | [`lib.sh`](lib.sh) | what both share: the token, minted once with the console's login |
@@ -43,7 +43,9 @@ next run mints another.
 ## Reading, and the connection that accepts writes
 
 The token the scripts mint has the scopes `workflows`, `runs`, `catalog`,
-`streams` and `sql`: it reads. The SQL service decides what a statement may
+`streams`, `endpoints` and `sql`: it reads. (A token kept from before
+`endpoints` was added does not have it: delete `examples/mcp/.token` and the
+next run mints another.) The SQL service decides what a statement may
 do: a connection is read-only unless it is named in
 `BREVIS_SQL_SERVE_WRITES`.
 
@@ -63,6 +65,17 @@ MCP_WRITE=1 make mcp-ask Q="how many rows does each table have?"
 
 `MCP_WRITE=1` keeps its token apart, in `examples/mcp/.token.write`.
 
+## Endpoints as tools
+
+`make up-data` serves and publishes [`../endpoints/api.yaml`](../endpoints/api.yaml),
+whose two endpoints carry an `mcp:` block. Each is a tool of its own here,
+`endpoint_example_api_orders` and `endpoint_example_api_sales`, taking the
+endpoint's parameters and answering its rows, cache and all. They read the
+warehouse through the API, not through the SQL service, so they answer even
+when this token's SQL is refused. Change a description or add a block, then
+`make up-data` again (or `make endpoints-publish` once the API serves the new
+file): the tools follow what is published, with no restart of the engine.
+
 ## Things to ask
 
 ```bash
@@ -72,6 +85,7 @@ make mcp-ask Q="which params does daily_sales accept, and which steps run only o
 make mcp-ask Q="who writes sales.daily, and when was it last loaded?"
 make mcp-ask Q="how many rows does each table in the warehouse have?"
 make mcp-ask Q="what were the three best-selling SKUs, and which workflow loaded that table?"
+make mcp-ask Q="which SKU has the most revenue on record? say which tool told you"   # endpoint_example_api_sales
 make mcp-ask Q="trigger a run of daily_sales"     # it cannot: no such tool for this token
 ```
 

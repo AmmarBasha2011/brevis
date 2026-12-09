@@ -45,7 +45,15 @@ type Param struct {
 	// Ref names a definition in the file's `params:`, and takes nothing
 	// else.
 	Ref string `yaml:"ref"`
+
+	// Description says what the parameter is, to whoever calls the endpoint
+	// without having read its SQL: it is in the OpenAPI document, and in the
+	// tool an agent sees when the endpoint has an `mcp:` block.
+	Description string `yaml:"description"`
 }
+
+// maxParamDescription bounds a parameter's description, in characters.
+const maxParamDescription = 256
 
 const (
 	typeString = "string"
@@ -67,6 +75,9 @@ func (p Param) check() error {
 	}
 	if !known {
 		return fmt.Errorf("the type is %q; the types are: %s", p.Type, strings.Join(types, ", "))
+	}
+	if utf8.RuneCountInString(p.Description) > maxParamDescription {
+		return fmt.Errorf("`description` is over %d characters", maxParamDescription)
 	}
 	if p.Type != typeString && p.MaxLen != 0 {
 		return fmt.Errorf("`max_len` applies to a string only")
@@ -192,5 +203,5 @@ func parseDate(raw string) (dialect.Date, error) {
 // onlyRef reports whether a param is a bare `{ref: name}`.
 func (p Param) onlyRef() bool {
 	return p.Type == "" && p.MaxLen == 0 && p.Min == nil && p.Max == nil &&
-		len(p.Values) == 0 && p.Default == nil && !p.Required
+		len(p.Values) == 0 && p.Default == nil && !p.Required && p.Description == ""
 }

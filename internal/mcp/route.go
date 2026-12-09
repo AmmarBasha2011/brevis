@@ -34,6 +34,12 @@ func (rt Route) check(in *Schema) error {
 	bound := map[string]int{}
 	for _, m := range placeholder.FindAllStringSubmatch(rt.Path, -1) {
 		name := m[1]
+		if _, fixed := rt.Fixed[name]; fixed {
+			if _, also := in.Properties[name]; also {
+				return fmt.Errorf("route: {%s} is fixed by the tool and cannot be an argument too", name)
+			}
+			continue
+		}
 		p, ok := in.Properties[name]
 		switch {
 		case !ok:
@@ -98,6 +104,9 @@ func (rt Route) Request(ctx context.Context, args json.RawMessage) (*http.Reques
 		m := placeholder.FindStringSubmatch(ph)
 		name, rest := m[1], m[2] != ""
 		value := scalar(in[name])
+		if fixed, ok := rt.Fixed[name]; ok {
+			value = fixed
+		}
 		segments := []string{value}
 		if rest {
 			// A path is written with its leading slash ("/v1/orders"); the
@@ -140,7 +149,15 @@ func (rt Route) Request(ctx context.Context, args json.RawMessage) (*http.Reques
 				fields[rt.wire(name)] = v
 			}
 		}
-		body, _ = json.Marshal(fields)
+		if rt.BodyUnder != "" {
+			texts := map[string]string{}
+			for name, v := range fields {
+				texts[name] = scalar(v)
+			}
+			body, _ = json.Marshal(map[string]any{rt.BodyUnder: texts})
+		} else {
+			body, _ = json.Marshal(fields)
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, rt.Method, target, bytes.NewReader(body))
 	if err != nil {

@@ -76,6 +76,8 @@ endpoints:
   #: Clicks per day, for the customer's dashboard.
   - name: clicks
     path: /v1/clicks               # versioned from the first day
+    mcp:                           # optional: also a tool of the engine's /mcp
+      description: Clicks per day for one campaign. Use it for trend questions.
     params:
       period: {ref: period}
       start_date: {type: date}
@@ -112,6 +114,20 @@ nothing — the thing to run in a pull request.
   a period and come as a pair.
 - `default` stands in for an omitted value and is parsed exactly as a sent
   one; `required` refuses a request that omits it.
+- `description` (at most 256 characters) says what the parameter is. It goes
+  to `GET /openapi.json` and the manifest, and changes nothing a request
+  does. A parameter that is only a `ref` takes the shared definition's.
+
+## A tool for an agent
+
+`mcp: {description: ...}` on an endpoint asks the engine to offer it as a tool
+of its MCP endpoint, `endpoint_<api>_<name>`, taking these parameters
+([`MCP.md`](MCP.md#endpoints-as-tools)). The API itself serves no MCP and
+does nothing different: the block travels in the manifest `describe` prints,
+and the engine calls the endpoint over HTTP with its own key, as the
+console's "Try it" does. The description is required, at most 1024
+characters, and is what an agent reads to decide when to call; an endpoint
+with no block is never a tool.
 
 ## The template: shape, never values
 
