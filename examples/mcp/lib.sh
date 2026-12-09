@@ -11,6 +11,13 @@ SCOPES='["workflows","runs","catalog","streams","endpoints","sql"]'
 # statements reach a connection the SQL service opened to writes
 # (BREVIS_SQL_SERVE_WRITES). It can change data; it is asked for, never the
 # default, and kept in a file of its own.
+# MCP_OPERATE=1 is a third token: the reading scopes plus trigger and
+# schedule, so it starts and cancels runs and pauses schedules. Asked for,
+# never the default, and kept in a file of its own.
+if [ "${MCP_OPERATE:-}" = 1 ]; then
+  SCOPES='["workflows","runs","catalog","streams","endpoints","sql","trigger","schedule"]'
+  TOKEN_FILE=examples/mcp/.token.operate
+fi
 if [ "${MCP_WRITE:-}" = 1 ]; then
   SCOPES='["workflows","runs","catalog","streams","endpoints","sql","sql_write"]'
   TOKEN_FILE=examples/mcp/.token.write

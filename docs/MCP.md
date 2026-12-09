@@ -36,6 +36,9 @@ ceiling, the audit trail, and these tools:
 | `endpoints` | `list_endpoints`, `get_endpoint` | the published endpoints, and one's contract: parameters, limits, what its SQL reads, how it is cached |
 | | `list_endpoint_metrics`, `get_endpoint_metrics` | their live traffic per minute |
 | | `endpoint_<api>_<name>` | **one tool per endpoint that asked to be one**: calls it and answers its rows |
+| `trigger` | `trigger_workflow` | starts a run now, or a past slot, with params |
+| | `cancel_run` | stops a run |
+| `schedule` | `pause_workflow`, `resume_workflow` | pauses and resumes a workflow's schedule |
 | `sql` | `sql_tree` | the connections that can be queried, and one's schemas and tables |
 | | `sql_describe` | a table's columns |
 | | `sql_query` | one statement, run by `brevis-sql serve` |
@@ -52,8 +55,8 @@ a file in your repository) no tool reaches either.
 `get_run_log` answers `{"totalLines", "omittedLines", "text"}`: the log is
 kept from its end, since that is where a run says how it finished.
 
-The groups `trigger`, `schedule` and `ingest` are accepted by the file and by a
-token, and have no tools yet; turning one on is harmless and offers nothing.
+The group `ingest` is accepted by the file and by a token, and has no tools
+yet; turning it on is harmless and offers nothing.
 
 ## Turn it on
 
@@ -169,6 +172,46 @@ from the end and says so: `"truncated": true` and `"truncatedRows": <n>` beside
 the rows that fit. Ask for the next page or narrow the filter. An answer that
 is not a list, or that does not fit even empty, becomes
 `{"error":"response_too_large","bytes":<n>,"maxBytes":<n>}` with `isError`.
+
+## Operating: runs and schedules
+
+Two groups change something, and only what is already published: an agent
+never creates or edits a workflow.
+
+| tool | route | answers |
+|---|---|---|
+| `trigger_workflow` (`slug`, `params`, `slot`, `from_run`) | `POST /api/workflows/{slug}/trigger` | `{"runId", "href"}` |
+| `cancel_run` (`id`) | `POST /api/runs/{id}/cancel` | `{"outcome": "canceled" or "requested", "status"}` |
+| `pause_workflow` (`slug`) | `POST /api/workflows/{slug}/toggle` with `{"active": false}` | `{"active": false}` |
+| `resume_workflow` (`slug`) | the same, with `{"active": true}` | `{"active": true}` |
+
+- **The refusals are the console's**, with the route's own body and `isError`:
+  `invalid_params` with the reason per field for a value a param does not
+  take or a slot off the cron, `not_found`, `no_schedule`, and
+  `run_just_started` when the same request arrives twice within a second.
+- **Pause and resume say the state they want.** The console's switch inverts
+  what it shows; an agent that inverted blindly would pause what it meant to
+  resume. So the route takes an optional `{"active": true|false}` and leaves
+  the schedule there, answering the same when it already was: pausing twice
+  pauses once.
+- **Who did it is recorded**, as `mcp:<token name>`: on the run
+  (`triggeredBy` in `get_run`, beside the trigger on the run's page), and in
+  the overview's feed for a run started, a run canceled and a schedule
+  paused or resumed. A console user's own clicks are recorded the same way.
+- **The client is told what each one risks**: `cancel_run` is destructive
+  (the work in flight is thrown away), `trigger_workflow` adds a run each
+  time, pausing and resuming are idempotent. A client that asks a person
+  before a destructive call asks before `cancel_run`.
+- **There is no brake per token.** What keeps an agent in a loop from a
+  hundred runs is the one-per-second fold and the workflow's own
+  `max_active`. Keep `trigger` off, or off the token, where that is not
+  enough.
+- `from_run` records which run this one repeats; the params are not copied
+  from it, the agent sends them. `slot` is one instant; a range is several
+  calls.
+
+Both groups are off in the example file above, and a token has them only if
+the operator ticks them.
 
 ## Endpoints as tools
 

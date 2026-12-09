@@ -300,7 +300,7 @@ func TestMCPAToolOutOfReachIsNotListedAndNotCallable(t *testing.T) {
 		scopes []string
 	}{
 		"the token lacks the scope": {"name: brevis\ntools:\n  workflows: true\n", []string{"runs"}},
-		"the file keeps it off":     {"name: brevis\ntools:\n  trigger: true\n", []string{"workflows", "trigger"}},
+		"the file keeps it off":     {"name: brevis\ntools:\n  runs: true\n", []string{"workflows"}},
 	} {
 		s := mcpEngine(t, mcpConfig(t, c.file), mcpTokens{scopes: c.scopes})
 		list := rpc(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)

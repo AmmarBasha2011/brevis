@@ -90,7 +90,7 @@ func mcpReadTools() []mcp.Tool {
 		{
 			Name:  "get_run",
 			Group: mcp.GroupRuns,
-			Description: "Read one run: its status, what triggered it, the `params` it ran with, every step in `steps` (status, " +
+			Description: "Read one run: its status, what triggered it and, for a manual run, who (`triggeredBy`), the `params` it ran with, every step in `steps` (status, " +
 				"attempts, duration, exit code, the phases it reported and what it wrote), `why` it is in its state, its " +
 				"`alerts`, and the `context` its steps passed along. For a step's output, use get_run_log.",
 			Input: object([]string{"id"}, map[string]*mcp.Schema{"id": runID}),

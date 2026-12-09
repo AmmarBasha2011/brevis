@@ -400,10 +400,22 @@ paths:
       tags: [workflows]
       operationId: toggleWorkflow
       summary: "Pause or resume a workflow's schedule"
-      description: Pauses or resumes the schedule.
+      description: >-
+        Pauses or resumes the schedule. With no body it inverts the current
+        state; with `active` it leaves the schedule in that state, and answers
+        the same if it already was.
       parameters: [{$ref: "#/components/parameters/Slug"}]
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                active: {type: boolean, description: "The state to leave the schedule in; absent, the current one is inverted"}
       responses:
         "200": {description: The new state, content: {application/json: {schema: {type: object, properties: {active: {type: boolean}}}}}}
+        "400": {$ref: "#/components/responses/Error"}
         "404": {$ref: "#/components/responses/Error"}
         "500": {$ref: "#/components/responses/Error"}
   /api/workflows/{slug}/trigger:

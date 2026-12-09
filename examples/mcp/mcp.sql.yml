@@ -15,6 +15,9 @@ instructions: |
   writing SQL: it is the prepared, cached answer its owner published.
   To explain a run, read get_run for its steps and get_run_log for what they
   printed. To explain a workflow, get_workflow has its YAML.
+  Before trigger_workflow, cancel_run, pause_workflow or resume_workflow, say
+  what you are about to do and to which workflow or run; do not repeat a
+  trigger to check on a run, read get_run.
 
 tools:
   workflows: true    # read workflows
@@ -31,8 +34,11 @@ tools:
   # Read the published endpoints, and call the ones whose YAML has an `mcp:`
   # block (examples/endpoints/api.yaml): each is a tool, endpoint_<api>_<name>.
   endpoints: true
-  trigger: false
-  schedule: false
+  # Operating: start and cancel runs, pause and resume schedules. On here so
+  # it can be tried, and out of reach of the token `make mcp-ask` mints, which
+  # has neither scope. MCP_OPERATE=1 mints one that has both.
+  trigger: true
+  schedule: true
   ingest: false
 
 limits:

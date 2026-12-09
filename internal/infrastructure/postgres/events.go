@@ -210,7 +210,7 @@ func recentEventsQuery(q EventQuery) (string, []any, error) {
 			return "", nil, err
 		}
 		branches = append(branches, fmt.Sprintf(`(
-		    SELECT started_at, %d, id::text, '%s', workflow_slug, '', id AS run_id, trigger_type, '{}'::jsonb
+		    SELECT started_at, %d, id::text, '%s', workflow_slug, triggered_by, id AS run_id, trigger_type, '{}'::jsonb
 		    FROM runs r
 		    WHERE started_at IS NOT NULL AND (started_at, r.id) < (%s, %s)
 		    ORDER BY started_at DESC, r.id DESC LIMIT %s)`,

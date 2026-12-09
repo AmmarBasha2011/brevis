@@ -31,7 +31,10 @@ export type Run = {
   status: string; attempt: number;
   inFlight: boolean; terminal: boolean; canceling: boolean;
   /** How it was made, as the engine writes it ("schedule", "manual"...). */
-  trigger: string; slot: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null;
+  trigger: string;
+  /** Who started a manual run, when the engine knows: a console user or `mcp:<token name>`. */
+  triggeredBy?: string;
+  slot: string | null; createdAt: string; startedAt: string | null; finishedAt: string | null;
   durationMs: number | null;
   rerun: "" | "now" | "params";
   err: string;

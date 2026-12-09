@@ -72,6 +72,10 @@ type Run struct {
 	// CanceledBy is who asked first: a console user, `cli`, or empty for a
 	// console without login.
 	CanceledBy string
+	// TriggeredBy is who started a manual run: a console user, `mcp:<token
+	// name>`, or empty for a console without login, the CLI and every run
+	// nobody clicked (a schedule, a landing).
+	TriggeredBy string
 }
 
 // TaskRun is the execution of one node inside a Run.

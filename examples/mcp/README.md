@@ -65,6 +65,23 @@ MCP_WRITE=1 make mcp-ask Q="how many rows does each table have?"
 
 `MCP_WRITE=1` keeps its token apart, in `examples/mcp/.token.write`.
 
+## Operating: runs and schedules
+
+The served file has `trigger` and `schedule` on, and the default token has
+neither scope, so it sees none of these tools. A third token does:
+
+```bash
+MCP_OPERATE=1 make mcp-ask Q="the last run of daily_sales: run it again with the same params and tell me the new run's id"
+MCP_OPERATE=1 make mcp-ask Q="pause daily_sales, then tell me whether it is paused"
+```
+
+`trigger_workflow`, `cancel_run`, `pause_workflow` and `resume_workflow` are
+the routes behind the console's buttons, called as `mcp:<token name>`: the
+run page shows who triggered it, and the overview's feed who paused. The
+token is kept apart, in `examples/mcp/.token.operate`. These start real work
+on the local stack; `make mcp-ask` runs the model with no person approving
+each call, so ask for it on purpose.
+
 ## Endpoints as tools
 
 `make up-data` serves and publishes [`../endpoints/api.yaml`](../endpoints/api.yaml),
@@ -86,7 +103,7 @@ make mcp-ask Q="who writes sales.daily, and when was it last loaded?"
 make mcp-ask Q="how many rows does each table in the warehouse have?"
 make mcp-ask Q="what were the three best-selling SKUs, and which workflow loaded that table?"
 make mcp-ask Q="which SKU has the most revenue on record? say which tool told you"   # endpoint_example_api_sales
-make mcp-ask Q="trigger a run of daily_sales"     # it cannot: no such tool for this token
+make mcp-ask Q="trigger a run of daily_sales"     # it cannot: no such tool for this token (MCP_OPERATE=1 has it)
 ```
 
 ## Connect your own client

@@ -31,6 +31,14 @@ func (rt Route) check(in *Schema) error {
 	if rt.Method == http.MethodGet && len(rt.Body) > 0 {
 		return fmt.Errorf("route: a GET has no body")
 	}
+	for name := range rt.Set {
+		if _, also := in.Properties[name]; also {
+			return fmt.Errorf("route: %q is set by the tool and cannot be an argument too", name)
+		}
+	}
+	if len(rt.Set) > 0 && (rt.Method != http.MethodPost || rt.BodyUnder != "") {
+		return fmt.Errorf("route: only a POST with a plain body has fields the tool sets")
+	}
 	bound := map[string]int{}
 	for _, m := range placeholder.FindAllStringSubmatch(rt.Path, -1) {
 		name := m[1]
@@ -156,6 +164,9 @@ func (rt Route) Request(ctx context.Context, args json.RawMessage) (*http.Reques
 			}
 			body, _ = json.Marshal(map[string]any{rt.BodyUnder: texts})
 		} else {
+			for name, v := range rt.Set {
+				fields[name] = v
+			}
 			body, _ = json.Marshal(fields)
 		}
 	}

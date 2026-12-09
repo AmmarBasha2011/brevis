@@ -55,7 +55,9 @@ func (u *UI) WithMCP(cfg *mcp.Config, tokens MCPAuth) *UI {
 
 // mcpStaticTools is every tool that exists whatever is published.
 func (u *UI) mcpStaticTools() []mcp.Tool {
-	return append(append(mcpReadTools(), mcpEndpointsTools()...), u.mcpSQLTools()...)
+	tools := append(mcpReadTools(), mcpEndpointsTools()...)
+	tools = append(tools, mcpOperateTools()...)
+	return append(tools, u.mcpSQLTools()...)
 }
 
 func (u *UI) registerMCP(mux *http.ServeMux) {

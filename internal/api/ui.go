@@ -125,9 +125,13 @@ type CatalogReader interface {
 type Actions interface {
 	// Toggle pauses or resumes; actor is who pressed it, for the events feed.
 	Toggle(ctx context.Context, slug, actor string) (bool, error)
+	// SetActive leaves the schedule paused or running, whatever it was, and
+	// answers the state it is in: what a caller that cannot see the screen
+	// asks for instead of Toggle.
+	SetActive(ctx context.Context, slug string, active bool, actor string) (bool, error)
 	// Trigger runs a workflow now; with a slot, that past slot of its
-	// schedule.
-	Trigger(ctx context.Context, slug string, now time.Time, params map[string]string, slot *time.Time) (uuid.UUID, error)
+	// schedule. actor is who asked, kept on the run.
+	Trigger(ctx context.Context, slug string, now time.Time, params map[string]string, slot *time.Time, actor string) (uuid.UUID, error)
 	// Cancel stops a run, or asks the dispatcher holding it to; actor is who
 	// pressed it.
 	Cancel(ctx context.Context, id uuid.UUID, actor string) (postgres.CancelResult, error)
@@ -1064,7 +1068,7 @@ func (u *UI) trigger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, err := u.actions.Trigger(r.Context(), slug, time.Now(), params, slot)
+	id, err := u.actions.Trigger(r.Context(), slug, time.Now(), params, slot, auth.OperatorOf(r.Context()))
 	if err != nil {
 		// An invalid param is an INPUT error, not the server's: a 500 here would
 		// send the operator looking for a defect in the platform rather than in

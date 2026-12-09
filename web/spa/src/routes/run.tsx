@@ -220,7 +220,10 @@ function RunHead({ id, run, onGoto }: { id: string; run: Run | undefined; onGoto
       <dl className="mb-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-[13px]">
         <div className="flex items-baseline gap-1.5">
           <dt className="text-muted">{t("run.trigger")}</dt>
-          <dd className="text-ink">{run ? trigger(run.trigger) : <Ghost>000000</Ghost>}</dd>
+          <dd className="text-ink">
+            {run ? trigger(run.trigger) : <Ghost>000000</Ghost>}
+            {run?.triggeredBy && <span className="text-muted"> · {run.triggeredBy}</span>}
+          </dd>
         </div>
         {run?.slot && (
           <div className="flex items-baseline gap-1.5">

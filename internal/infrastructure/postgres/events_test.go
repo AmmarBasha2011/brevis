@@ -293,3 +293,23 @@ func BenchmarkRecentEvents(b *testing.B) {
 		})
 	}
 }
+
+// A RUN SOMEBODY STARTED SAYS WHO in the feed, as a pause and a cancel do: a
+// console user or an mcp token. A run nobody clicked has no actor.
+func TestTheFeedNamesWhoTriggeredARun(t *testing.T) {
+	pool := insightsDB(t)
+	clicked := ran(t, pool, "daily", dom.StatusRunning, now0.Add(-time.Minute), time.Time{})
+	if _, err := pool.Exec(context.Background(),
+		`UPDATE runs SET trigger_type = 'manual', triggered_by = 'mcp:analyst' WHERE id = $1`, clicked); err != nil {
+		t.Fatal(err)
+	}
+	ran(t, pool, "daily", dom.StatusRunning, now0.Add(-2*time.Minute), time.Time{})
+
+	got, _, err := postgres.NewEventRepo(pool).RecentEvents(context.Background(), postgres.EventQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Actor != "mcp:analyst" || got[1].Actor != "" {
+		t.Errorf("the feed = %+v; want the token on the run it started and nobody on the other", got)
+	}
+}

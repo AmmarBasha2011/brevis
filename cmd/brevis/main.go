@@ -1395,9 +1395,13 @@ func (a uiActions) Toggle(ctx context.Context, slug, actor string) (bool, error)
 	return a.schedules.Toggle(ctx, slug, actor)
 }
 
+func (a uiActions) SetActive(ctx context.Context, slug string, active bool, actor string) (bool, error) {
+	return a.schedules.SetActive(ctx, slug, active, actor)
+}
+
 func (a uiActions) Trigger(ctx context.Context, slug string, now time.Time,
-	params map[string]string, slot *time.Time) (uuid.UUID, error) {
-	return a.sched.Trigger(ctx, slug, now, params, slot)
+	params map[string]string, slot *time.Time, actor string) (uuid.UUID, error) {
+	return a.sched.TriggerBy(ctx, slug, now, params, slot, actor)
 }
 
 func (a uiActions) Cancel(ctx context.Context, id uuid.UUID, actor string) (postgres.CancelResult, error) {

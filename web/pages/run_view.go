@@ -27,11 +27,14 @@ type RunView struct {
 	Canceling bool `json:"canceling"`
 
 	// Trigger is how it was made, as the engine writes it ("schedule", "manual"...); the app says it.
-	Trigger    string     `json:"trigger"`
-	Slot       *time.Time `json:"slot"`
-	CreatedAt  time.Time  `json:"createdAt"`
-	StartedAt  *time.Time `json:"startedAt"`
-	FinishedAt *time.Time `json:"finishedAt"`
+	Trigger string `json:"trigger"`
+	// TriggeredBy is who started a manual run, when the engine knows: a
+	// console user or `mcp:<token name>`.
+	TriggeredBy string     `json:"triggeredBy,omitempty"`
+	Slot        *time.Time `json:"slot"`
+	CreatedAt   time.Time  `json:"createdAt"`
+	StartedAt   *time.Time `json:"startedAt"`
+	FinishedAt  *time.Time `json:"finishedAt"`
 	// DurationMs is nil while the run is in flight or never started.
 	DurationMs *int64 `json:"durationMs"`
 
@@ -180,7 +183,7 @@ func NewRunView(p RunPage, now time.Time) RunView {
 		Status:  string(r.Status),
 		Attempt: r.Attempt, InFlight: r.Status.InFlight(), Terminal: r.Status.Terminal(),
 		Canceling: r.Status.InFlight() && r.CancelRequestedAt != nil,
-		Trigger:   r.TriggerType, Slot: r.LogicalDate,
+		Trigger:   r.TriggerType, TriggeredBy: r.TriggeredBy, Slot: r.LogicalDate,
 		CreatedAt: r.CreatedAt, StartedAt: r.StartedAt, FinishedAt: r.FinishedAt,
 		Err:    r.Err,
 		Phases: []Phase{}, Steps: []StepGroupV{}, Alerts: []AlertView{},

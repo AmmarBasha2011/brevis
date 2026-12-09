@@ -34,6 +34,10 @@ type Route struct {
 	// this key, each as text: the shape of a route that takes a form's
 	// values ({"params": {"days": "7"}}).
 	BodyUnder string
+	// Set are fields of the body the TOOL holds: what tells two tools of one
+	// route apart ({"active": false} is pause, true is resume). A name here
+	// cannot be an argument, so the caller cannot overrule it.
+	Set map[string]any
 	// Local are the arguments the tool keeps for itself (Tool.After) and
 	// the route never sees.
 	Local []string

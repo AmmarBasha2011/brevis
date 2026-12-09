@@ -208,3 +208,29 @@ func TestRouteHoldsAFixedPlaceholderAndNestsTheBody(t *testing.T) {
 		}
 	}
 }
+
+// TWO TOOLS OF ONE ROUTE differ by a field the tool holds: the caller has no
+// argument for it, so "pause" cannot be made to resume.
+func TestRouteSetsTheBodyFieldsTheToolHolds(t *testing.T) {
+	tool := mcp.Tool{
+		Name: "pause_workflow", Group: mcp.GroupSchedule, Description: "Pause a schedule.",
+		Input: &mcp.Schema{Type: "object", Required: []string{"slug"}, Properties: map[string]*mcp.Schema{"slug": {Type: "string"}}},
+		Route: mcp.Route{Method: "POST", Path: "/api/workflows/{slug}/toggle", Set: map[string]any{"active": false}},
+	}
+	r := mcp.NewRegistry(registryConfig(t, "schedule"), nil, quiet())
+	if err := r.Add(tool); err != nil {
+		t.Fatal(err)
+	}
+	req, err := tool.Route.Request(context.Background(), json.RawMessage(`{"slug":"daily"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if body, _ := io.ReadAll(req.Body); req.URL.Path != "/api/workflows/daily/toggle" || string(body) != `{"active":false}` {
+		t.Errorf("%s %s", req.URL.Path, body)
+	}
+	tool.Name, tool.Input.Properties["active"] = "pause_again", &mcp.Schema{Type: "boolean"}
+	tool.Route.Body = []string{"active"}
+	if err := r.Add(tool); err == nil {
+		t.Error("a field the tool sets was also registered as an argument")
+	}
+}

@@ -1,3 +1,4 @@
 # The mcp tokens the scripts mint: secrets of this machine's stack.
 .token
 .token.write
+.token.operate

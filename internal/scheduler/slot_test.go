@@ -209,3 +209,35 @@ func TestTwoTriggersInOneSecondWithDifferentParamsAreTwoRuns(t *testing.T) {
 		t.Errorf("%d runs, want 2: the repeated click with the same params is a double click", n)
 	}
 }
+
+// A RUN KEEPS WHO ASKED FOR IT: the console's user or an mcp token. Who asked
+// is not part of the key: two callers in the same second are one run, the
+// first one's, and the second is told it folded.
+func TestATriggerKeepsWhoAsked(t *testing.T) {
+	s, runs, _, _ := build(t, "0 4 * * *", false)
+	ctx := context.Background()
+	now := inUTC("2026-10-29T15:20:07Z")
+	id, err := s.TriggerBy(ctx, "daily", now, nil, nil, "mcp:analyst")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.TriggerBy(ctx, "daily", now, nil, nil, "ana")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := runs.Get(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// uuid.Nil is the scheduler's "this folded into a run already made".
+	if r.TriggeredBy != "mcp:analyst" || again != uuid.Nil {
+		t.Errorf("triggered by %q, the second caller got %s; want the token's run, and no run of its own", r.TriggeredBy, again)
+	}
+	plain, err := s.Trigger(ctx, "daily", now.Add(time.Minute), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := runs.Get(ctx, plain); r.TriggeredBy != "" {
+		t.Errorf("a trigger with nobody named = %q", r.TriggeredBy)
+	}
+}
