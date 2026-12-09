@@ -1,0 +1,28 @@
+# What the engine's /mcp serves. The engine reads this file once, at start,
+# from the path in BREVIS_MCP_FILE; without that variable there is no /mcp.
+
+# The server's name, as an MCP client shows it. Required.
+name: brevis
+
+# Told to the agent when it connects. Optional.
+instructions: |
+  Prefer a declared endpoint over ad-hoc SQL.
+
+# The groups of tools that exist. A group that is absent is off. A token
+# reaches a group only when the group is on here AND is one of its scopes.
+tools:
+  workflows: true    # read workflows
+  runs: true         # read runs and their logs
+  catalog: true      # read the catalog
+  streams: true      # read gateway streams
+  endpoints: false   # call endpoints; needs BREVIS_ENDPOINTS_URLS
+  sql: false         # run read-only SQL; needs BREVIS_SQL_SERVE_URL
+  sql_write: false   # run SQL that writes; needs sql
+  trigger: false     # trigger and cancel runs
+  schedule: false    # pause and resume workflows
+  ingest: false      # send events to streams
+
+limits:
+  # The most one tool's answer may weigh: bytes, KiB or MiB, from 16KiB to
+  # 1MiB. A list over it loses rows from the end and says so.
+  max_response_bytes: 256KiB

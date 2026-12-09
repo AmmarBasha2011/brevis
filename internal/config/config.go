@@ -155,6 +155,11 @@ type Config struct {
 	EndpointsURLs string
 	EndpointsKey  string
 
+	// MCPFile is the path of mcp.yml, what the engine's /mcp serves
+	// (internal/mcp, config.go). EMPTY IS NO /mcp AT ALL: the route answers
+	// 404, so an engine nobody configured for agents has nothing to probe.
+	MCPFile string
+
 	// The live volume screens find their sources by pod annotation, with no
 	// setting here (internal/metrics, discover.go).
 	// MetricsScrapeInterval is how often each source is read; zero is 5 s.
@@ -224,6 +229,7 @@ func Load() (Config, error) {
 		EndpointsURLs: os.Getenv("BREVIS_ENDPOINTS_URLS"),
 
 		EndpointsKey: os.Getenv("BREVIS_ENDPOINTS_KEY"),
+		MCPFile:      os.Getenv("BREVIS_MCP_FILE"),
 		Auth: auth.Credential{
 			User:   renamed("BREVIS_AUTH_USER", "BREVIS_AUTH_USUARIO"),
 			Hash:   renamed("BREVIS_AUTH_PASSWORD_HASH", "BREVIS_AUTH_SENHA_HASH"),
