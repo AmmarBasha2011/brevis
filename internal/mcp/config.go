@@ -89,6 +89,10 @@ func ParseConfig(data []byte) (*Config, error) {
 			}
 			c.Instructions = strings.TrimSpace(node.Value)
 		case "tools":
+			if node.Tag == "!!null" {
+				// `tools:` with every group commented out: none is on.
+				continue
+			}
 			var tools map[string]yaml.Node
 			if node.Kind != yaml.MappingNode || node.Decode(&tools) != nil {
 				return bad("tools: must be a mapping of group to true or false")
@@ -104,6 +108,9 @@ func ParseConfig(data []byte) (*Config, error) {
 				c.on[Group(name)] = on
 			}
 		case "limits":
+			if node.Tag == "!!null" {
+				continue
+			}
 			var limits map[string]yaml.Node
 			if node.Kind != yaml.MappingNode || node.Decode(&limits) != nil {
 				return bad("limits: must be a mapping")

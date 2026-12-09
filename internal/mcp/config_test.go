@@ -70,6 +70,18 @@ func TestConfigDefaultsToNoGroupAnd256KiB(t *testing.T) {
 	}
 }
 
+// `tools:` and `limits:` left with nothing under them (every line commented
+// out) are a file with no group on and the default ceiling, not a mistake.
+func TestConfigTakesASectionWithNothingUnderIt(t *testing.T) {
+	c, err := mcp.ParseConfig([]byte("name: brevis\ntools:\n  # runs: true\nlimits:\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.On(mcp.GroupRuns) || c.MaxResponseBytes != 256<<10 {
+		t.Errorf("runs on = %v, max_response_bytes = %d", c.On(mcp.GroupRuns), c.MaxResponseBytes)
+	}
+}
+
 func TestConfigReadsASizeInBytesKiBOrMiB(t *testing.T) {
 	for in, want := range map[string]int{
 		"16384":  16 << 10,
