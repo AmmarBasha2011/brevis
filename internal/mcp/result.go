@@ -3,6 +3,7 @@ package mcp
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"sort"
 )
 
@@ -25,10 +26,10 @@ func Fit(res Result, max int, rows string) Result {
 	// A document that fits once written compactly lost nothing.
 	var compact bytes.Buffer
 	if json.Compact(&compact, []byte(res.Text)) == nil && compact.Len() <= max {
-		return Result{Text: compact.String(), IsError: res.IsError}
+		return Result{Text: compact.String(), IsError: res.IsError, Status: res.Status}
 	}
 	if cut, ok := cutRows(res.Text, max, rows); ok {
-		return Result{Text: cut, IsError: res.IsError}
+		return Result{Text: cut, IsError: res.IsError, Status: res.Status}
 	}
 	return TooLarge(len(res.Text), max)
 }
@@ -36,7 +37,7 @@ func Fit(res Result, max int, rows string) Result {
 // TooLarge is the answer in place of one of bytes bytes, over the ceiling max.
 func TooLarge(bytes, max int) Result {
 	text, _ := json.Marshal(map[string]any{"error": "response_too_large", "bytes": bytes, "maxBytes": max})
-	return Result{Text: string(text), IsError: true}
+	return Result{Text: string(text), IsError: true, Status: http.StatusRequestEntityTooLarge}
 }
 
 // cutRows drops rows from the end of text's list until it fits in max.

@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"sort"
 	"sync"
+	"time"
+	"unicode/utf8"
 )
 
 // Route is the engine route a tool is: its method, its path, and where each
@@ -40,6 +43,10 @@ type Tool struct {
 	Route Route
 	// Hints, when nil, are the group's: a reading group is read-only.
 	Hints *Hints
+	// Audit names the arguments whose VALUE the audit trail keeps. Of every
+	// other argument it keeps the name alone: an argument is data, and a log
+	// is read by more people than the data is.
+	Audit []string
 	// Rows names the field of the answer that is its list. An answer over
 	// the ceiling loses rows from there; a tool with none is refused whole
 	// (Fit).
@@ -67,6 +74,11 @@ func (t Tool) check() error {
 	}
 	if err := t.Route.check(t.Input); err != nil {
 		return fmt.Errorf("mcp: tool %s: %w", t.Name, err)
+	}
+	for _, name := range t.Audit {
+		if p, ok := t.Input.Properties[name]; !ok || p.Type != "string" {
+			return fmt.Errorf("mcp: tool %s: audit %q must be a string argument", t.Name, name)
+		}
 	}
 	return nil
 }
@@ -100,6 +112,41 @@ func (p Principal) Has(g Group) bool {
 	return false
 }
 
+// The outcomes of a call, the three a console token's requests are counted by.
+const (
+	OutcomeOK = "ok"
+	// OutcomeRefused is the caller's doing: a tool it cannot reach, arguments
+	// off the schema, a route that answered 4xx, an answer over the ceiling.
+	OutcomeRefused = "refused"
+	// OutcomeError is the server's: a route that answered 5xx, a dispatch
+	// that failed.
+	OutcomeError = "error"
+)
+
+// Call is one tools/call as the audit trail records it.
+type Call struct {
+	Principal Principal
+	// Tool is the name asked for, cut to what a tool's name can be. Group is
+	// empty when no such tool exists for the caller.
+	Tool    string
+	Group   Group
+	Outcome string
+	Elapsed time.Duration
+	// Args are the NAMES of the arguments sent, sorted. Audited are the
+	// values of the ones the tool marks (Tool.Audit), and of no other.
+	Args    []string
+	Audited map[string]string
+	// Err is what failed, when the failure is the server's.
+	Err error
+}
+
+// The most of a call the audit trail holds: names are the caller's to choose.
+const (
+	maxAuditArgs  = 32
+	maxAuditName  = 64
+	maxAuditValue = 16 << 10
+)
+
 // Dispatcher runs a tool whose arguments already passed its schema.
 type Dispatcher func(ctx context.Context, p Principal, t Tool, args json.RawMessage) (Result, error)
 
@@ -116,6 +163,9 @@ type Registry struct {
 	dynamic []func(context.Context) []Tool
 	// warned is the dynamic tools already reported as dropped.
 	warned sync.Map
+
+	// Observe, when set, is told every call once it is answered.
+	Observe func(context.Context, Call)
 }
 
 // NewRegistry is an empty registry over what cfg turns on; run executes a call.
@@ -208,21 +258,98 @@ func (r *Registry) List(ctx context.Context, p Principal) []Listed {
 // Call runs the tool name for p. A tool p cannot reach is ErrUnknownTool,
 // the answer of one that does not exist.
 func (r *Registry) Call(ctx context.Context, p Principal, name string, args json.RawMessage) (Result, error) {
-	for _, t := range r.tools(ctx, p) {
-		if t.Name != name {
-			continue
+	start := time.Now()
+	t, found := r.find(ctx, p, name)
+	res, err := r.call(ctx, p, t, found, args)
+	if r.Observe != nil {
+		c := Call{Principal: p, Tool: cut(name, maxAuditName), Group: t.Group, Elapsed: time.Since(start), Outcome: outcome(res, err)}
+		c.Args, c.Audited = audit(t, args)
+		if c.Outcome == OutcomeError {
+			c.Err = err
 		}
-		if err := t.Input.Validate(args); err != nil {
-			return Result{}, err
-		}
-		if r.run == nil {
-			return Result{}, errors.New("mcp: no dispatcher")
-		}
-		res, err := r.run(ctx, p, t, args)
-		if err != nil {
-			return Result{}, err
-		}
-		return Fit(res, r.cfg.MaxResponseBytes, t.Rows), nil
+		r.Observe(ctx, c)
 	}
-	return Result{}, ErrUnknownTool
+	return res, err
+}
+
+func (r *Registry) find(ctx context.Context, p Principal, name string) (Tool, bool) {
+	for _, t := range r.tools(ctx, p) {
+		if t.Name == name {
+			return t, true
+		}
+	}
+	return Tool{}, false
+}
+
+func (r *Registry) call(ctx context.Context, p Principal, t Tool, found bool, args json.RawMessage) (Result, error) {
+	if !found {
+		return Result{}, ErrUnknownTool
+	}
+	if err := t.Input.Validate(args); err != nil {
+		return Result{}, err
+	}
+	if r.run == nil {
+		return Result{}, errors.New("mcp: no dispatcher")
+	}
+	res, err := r.run(ctx, p, t, args)
+	if err != nil {
+		return Result{}, err
+	}
+	return Fit(res, r.cfg.MaxResponseBytes, t.Rows), nil
+}
+
+// outcome files an answer under ok, refused or error.
+func outcome(res Result, err error) string {
+	var bad *ArgsError
+	switch {
+	case errors.Is(err, ErrUnknownTool), errors.As(err, &bad):
+		return OutcomeRefused
+	case err != nil:
+		return OutcomeError
+	case !res.IsError:
+		return OutcomeOK
+	case res.Status >= 500:
+		return OutcomeError
+	}
+	return OutcomeRefused
+}
+
+// audit is what the trail keeps of a call's arguments: every name, and the
+// value of the ones t marks. Names come from the caller, so they are counted
+// and cut.
+func audit(t Tool, args json.RawMessage) ([]string, map[string]string) {
+	var in map[string]json.RawMessage
+	if json.Unmarshal(args, &in) != nil {
+		return nil, nil
+	}
+	names := make([]string, 0, len(in))
+	for name := range in {
+		names = append(names, cut(name, maxAuditName))
+	}
+	sort.Strings(names)
+	if len(names) > maxAuditArgs {
+		names = names[:maxAuditArgs]
+	}
+	var kept map[string]string
+	for _, name := range t.Audit {
+		var v string
+		if raw, ok := in[name]; ok && json.Unmarshal(raw, &v) == nil {
+			if kept == nil {
+				kept = map[string]string{}
+			}
+			kept[name] = cut(v, maxAuditValue)
+		}
+	}
+	return names, kept
+}
+
+// cut is s held to max bytes, on a character boundary.
+func cut(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	for max > 0 && !utf8.RuneStart(s[max]) {
+		max--
+	}
+	return s[:max]
 }

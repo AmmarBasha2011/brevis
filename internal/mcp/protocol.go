@@ -60,6 +60,9 @@ type Listed struct {
 type Result struct {
 	Text    string
 	IsError bool
+	// Status is the HTTP status of the route behind the tool, for whoever
+	// counts refusals apart from failures; zero when there was none.
+	Status int
 }
 
 // Tools is the registry the protocol serves.

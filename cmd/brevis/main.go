@@ -1519,7 +1519,9 @@ func serve(ctx context.Context) error {
 		// and shows on the Tokens page as the replica that holds those tokens.
 		mcpTokens := mcp.NewTokenAuth(apiTokens, mcpInstance(os.Hostname), log)
 		go mcpTokens.Run(ctx)
-		ui.WithMCP(mcpConfig, mcpTokens)
+		// Its traffic is counted by token on /metrics, where the collector
+		// reads it as it reads a gateway's.
+		ui.WithMCP(mcpConfig, mcpTokens).WithMCPMeter(met)
 		log.Info("mcp endpoint is on", "path", "/mcp", "file", cfg.MCPFile, "name", mcpConfig.Name, "groups", mcpGroupsOn(mcpConfig))
 	}
 	// `inseguro` follows the environment: locally the server listens on plain

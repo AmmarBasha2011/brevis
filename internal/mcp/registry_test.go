@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"brevis.sh/brevis/internal/mcp"
 )
@@ -237,5 +239,119 @@ func TestRegistryStaticListsWhatWasAdded(t *testing.T) {
 	_ = r.Add(tool("list_workflows", mcp.GroupWorkflows), tool("list_runs", mcp.GroupRuns))
 	if got := r.Static(); len(got) != 2 || got[0].Name != "list_workflows" || got[1].Name != "list_runs" {
 		t.Errorf("static = %+v", got)
+	}
+}
+
+// EVERY CALL IS TOLD TO THE AUDIT, WITH THE NAMES OF ITS ARGUMENTS AND NOT
+// THEIR VALUES. An argument is data, and a log is read by more people than
+// the data is. The one exception is an argument the tool marks: there the
+// value is the point (the SQL an agent ran).
+func TestRegistryTellsTheAuditEveryCallWithoutArgumentValues(t *testing.T) {
+	var seen []mcp.Call
+	results := map[string]mcp.Result{
+		"list_workflows": {Text: "{}"},
+		"get_run":        {Text: `{"error":"not_found"}`, IsError: true, Status: 404},
+		"list_runs":      {Text: `{"error":"unavailable"}`, IsError: true, Status: 500},
+	}
+	r := mcp.NewRegistry(registryConfig(t, "workflows", "runs", "sql"),
+		func(_ context.Context, _ mcp.Principal, tl mcp.Tool, _ json.RawMessage) (mcp.Result, error) {
+			if tl.Name == "broken" {
+				return mcp.Result{}, errors.New("the mux lost the route")
+			}
+			if res, ok := results[tl.Name]; ok {
+				return res, nil
+			}
+			return mcp.Result{Text: "{}"}, nil
+		}, quiet())
+	r.Observe = func(_ context.Context, c mcp.Call) { seen = append(seen, c) }
+	query := mcp.Tool{Name: "sql_query", Group: mcp.GroupSQL, Description: "Run a query.",
+		Input: &mcp.Schema{Type: "object", Required: []string{"q"}, Properties: map[string]*mcp.Schema{
+			"q": {Type: "string"}, "target": {Type: "string"}}},
+		Route: mcp.Route{Method: "POST", Path: "/api/sql/run", Body: []string{"q", "target"}},
+		Audit: []string{"q"}}
+	if err := r.Add(tool("list_workflows", mcp.GroupWorkflows), tool("get_run", mcp.GroupRuns), tool("list_runs", mcp.GroupRuns),
+		tool("broken", mcp.GroupRuns), query); err != nil {
+		t.Fatal(err)
+	}
+	p := mcp.Principal{TokenID: "tok_1", Name: "analyst", Scopes: []string{"workflows", "runs", "sql"}}
+	ctx := context.Background()
+	for _, c := range []struct{ tool, args string }{
+		{"list_workflows", `{"limit":7}`},
+		{"get_run", `{}`},
+		{"list_runs", `{}`},
+		{"broken", `{}`},
+		{"list_workflows", `{"limit":"seven"}`},
+		{"no_such_tool", `{"password":"hunter2"}`},
+		{"sql_query", `{"q":"select secret from accounts","target":"bigquery://p.d.t"}`},
+	} {
+		_, _ = r.Call(ctx, p, c.tool, json.RawMessage(c.args))
+	}
+	type row struct{ tool, group, outcome, args string }
+	want := []row{
+		{"list_workflows", "workflows", "ok", "limit"},
+		{"get_run", "runs", "refused", ""},
+		{"list_runs", "runs", "error", ""},
+		{"broken", "runs", "error", ""},
+		{"list_workflows", "workflows", "refused", "limit"},
+		{"no_such_tool", "", "refused", "password"},
+		{"sql_query", "sql", "ok", "q,target"},
+	}
+	if len(seen) != len(want) {
+		t.Fatalf("%d calls told; want %d", len(seen), len(want))
+	}
+	for i, c := range seen {
+		got := row{c.Tool, string(c.Group), c.Outcome, strings.Join(c.Args, ",")}
+		if got != want[i] || c.Principal.TokenID != "tok_1" {
+			t.Errorf("call %d = %+v (token %s); want %+v", i, got, c.Principal.TokenID, want[i])
+		}
+	}
+	if seen[3].Err == nil || seen[0].Err != nil {
+		t.Errorf("errors = %v, %v; want the failed dispatch's and none for a call that worked", seen[3].Err, seen[0].Err)
+	}
+	// Only the marked argument's value, and of the marked tool.
+	if len(seen[6].Audited) != 1 || seen[6].Audited["q"] != "select secret from accounts" {
+		t.Errorf("audited = %v; want the SQL text alone", seen[6].Audited)
+	}
+	for i, c := range seen[:6] {
+		if c.Audited != nil {
+			t.Errorf("call %d kept values: %v", i, c.Audited)
+		}
+	}
+}
+
+// What the caller names is counted and cut before it is recorded: a tool name
+// or an argument name is as long as an attacker likes.
+func TestRegistryBoundsWhatTheAuditRecords(t *testing.T) {
+	var seen mcp.Call
+	r := mcp.NewRegistry(registryConfig(t, "workflows"), echo(new([]string)), quiet())
+	r.Observe = func(_ context.Context, c mcp.Call) { seen = c }
+	args := map[string]int{strings.Repeat("k", 500): 1}
+	for i := 0; i < 100; i++ {
+		args[fmt.Sprintf("arg_%03d", i)] = i
+	}
+	raw, _ := json.Marshal(args)
+	_, _ = r.Call(context.Background(), mcp.Principal{}, strings.Repeat("ação", 100), raw)
+	if len(seen.Tool) > 64 || !utf8.ValidString(seen.Tool) {
+		t.Errorf("tool = %d bytes, valid %v; want at most 64 and whole characters", len(seen.Tool), utf8.ValidString(seen.Tool))
+	}
+	if len(seen.Args) != 32 {
+		t.Errorf("%d argument names; want at most 32", len(seen.Args))
+	}
+	for _, a := range seen.Args {
+		if len(a) > 64 {
+			t.Errorf("an argument name of %d bytes", len(a))
+		}
+	}
+}
+
+func TestRegistryRefusesAnAuditOfAnArgumentThatIsNotText(t *testing.T) {
+	bad := tool("list_runs", mcp.GroupRuns)
+	bad.Audit = []string{"limit"}
+	if err := mcp.NewRegistry(registryConfig(t, "runs"), nil, quiet()).Add(bad); err == nil {
+		t.Error("an integer argument was marked for the audit")
+	}
+	bad.Audit = []string{"query"}
+	if err := mcp.NewRegistry(registryConfig(t, "runs"), nil, quiet()).Add(bad); err == nil {
+		t.Error("an argument that does not exist was marked for the audit")
 	}
 }

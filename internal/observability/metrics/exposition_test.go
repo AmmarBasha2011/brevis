@@ -276,3 +276,40 @@ func looksLikeAUUID(s string) bool {
 	}
 	return false
 }
+
+// THE ENGINE'S TOKEN SERIES ARE THE SERVICES' SERIES: the same names, the
+// same labels and the same buckets as a gateway's, because the collector
+// reads an engine with the rule it reads a gateway with.
+func TestATokenRequestIsExposedAsTheServicesExposeTheirs(t *testing.T) {
+	m := New()
+	ctx := context.Background()
+	m.TokenRequest(ctx, "tok_1", "ok", 30*time.Millisecond)
+	m.TokenRequest(ctx, "tok_1", "ok", 2*time.Second)
+	m.TokenRequest(ctx, "tok_1", "refused", time.Millisecond)
+	m.TokenRequest(ctx, "unknown", "refused", time.Millisecond)
+	var b strings.Builder
+	if err := m.WriteTo(ctx, &b); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	for _, want := range []string{
+		`brevis_token_requests_total{outcome="ok",token="tok_1"} 2`,
+		`brevis_token_requests_total{outcome="refused",token="tok_1"} 1`,
+		`brevis_token_requests_total{outcome="refused",token="unknown"} 1`,
+		`brevis_token_request_seconds_bucket{token="tok_1",le="0.005"} 1`,
+		`brevis_token_request_seconds_bucket{token="tok_1",le="0.05"} 2`,
+		`brevis_token_request_seconds_bucket{token="tok_1",le="2.5"} 3`,
+		`brevis_token_request_seconds_bucket{token="tok_1",le="+Inf"} 3`,
+		`brevis_token_request_seconds_count{token="tok_1"} 3`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the exposition lacks %s", want)
+		}
+	}
+	if t.Failed() {
+		t.Log(out)
+	}
+	// A nil registry records nothing and does not panic.
+	var none *Metrics
+	none.TokenRequest(ctx, "tok_1", "ok", time.Second)
+}

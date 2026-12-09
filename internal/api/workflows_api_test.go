@@ -20,7 +20,10 @@ import (
 	"brevis.sh/brevis/internal/infrastructure/postgres"
 )
 
-func listUI() *api.UI {
+func listUI() *api.UI { return listUILogging(slog.New(slog.DiscardHandler)) }
+
+// listUILogging is listUI writing its log where a test can read it.
+func listUILogging(log *slog.Logger) *api.UI {
 	one, every := 0, 0
 	at := time.Date(2026, 10, 15, 4, 0, 0, 0, time.UTC)
 	id := "11111111-0000-0000-0000-000000000001"
@@ -36,7 +39,7 @@ func listUI() *api.UI {
 	defs := mapDefs{one: &one, every: &every, defs: map[string]wf.Workflow{
 		"daily_sales": {Slug: "daily_sales", Nodes: []wf.Node{{ID: "build", Run: "dbt build"}}},
 	}}
-	return api.NewUI(reads, defs, nil, nil, nil, catalogFake{}, branding.Default(), slog.New(slog.DiscardHandler))
+	return api.NewUI(reads, defs, nil, nil, nil, catalogFake{}, branding.Default(), log)
 }
 
 func TestTheWorkflowsListIsFilteredCountedAndPagedOnTheServer(t *testing.T) {

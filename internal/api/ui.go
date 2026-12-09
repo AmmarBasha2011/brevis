@@ -169,6 +169,8 @@ type UI struct {
 	mcpConfig *mcp.Config
 	mcpTokens MCPAuth
 	mcpTools  *mcp.Registry
+	// mcpMeter counts the requests made with each token; nil counts nothing.
+	mcpMeter MCPMeter
 	// mux is the routes Registrar registered: a tool's call is a request to
 	// them, made in this process.
 	mux *http.ServeMux

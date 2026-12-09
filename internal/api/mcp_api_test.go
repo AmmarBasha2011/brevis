@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"brevis.sh/brevis/internal/api"
 	"brevis.sh/brevis/internal/auth"
@@ -469,5 +470,115 @@ func TestMCPAListOverTheCeilingIsCutByRows(t *testing.T) {
 	if !body.Truncated || len(body.Rows) == 0 || len(body.Rows)+body.TruncatedRows != 25 || body.Total != 25 {
 		t.Errorf("%d rows kept, %d left out, truncated %v, total %d; want a cut list that adds up to 25",
 			len(body.Rows), body.TruncatedRows, body.Truncated, body.Total)
+	}
+}
+
+// mcpMeter records what /mcp counts.
+type mcpMeter struct{ counted []string }
+
+func (m *mcpMeter) TokenRequest(_ context.Context, token, outcome string, _ time.Duration) {
+	m.counted = append(m.counted, token+" "+outcome)
+}
+
+// EVERY TOOL CALL LEAVES ONE LINE: which token, which tool, of which group,
+// how it went and how long it took, and the NAMES of the arguments. A value an
+// agent sent is data, and never reaches the log.
+func TestMCPAToolCallIsAuditedWithoutItsArgumentValues(t *testing.T) {
+	var log bytes.Buffer
+	ui := listUILogging(slog.New(slog.NewTextHandler(&log, nil)))
+	s := mcpEngineOf(t, ui, mcpConfig(t, "name: brevis\ntools:\n  workflows: true\n"), mcpTokens{scopes: []string{"workflows"}})
+
+	rpc(t, s, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_workflows","arguments":{"q":"confidential-customer","page":1}}}`)
+	rpc(t, s, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_runs","arguments":{"workflow":"confidential-customer"}}}`)
+	rpc(t, s, `{"jsonrpc":"2.0","id":3,"method":"tools/list"}`)
+
+	var lines []string
+	for _, l := range strings.Split(log.String(), "\n") {
+		if strings.Contains(l, `msg="mcp call"`) {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) != 2 {
+		t.Fatalf("%d audit lines; want one per tools/call and none for tools/list:\n%s", len(lines), log.String())
+	}
+	for _, want := range []string{"token=tok_1", "token_name=analyst", "tool=list_workflows", "group=workflows", "outcome=ok", "ms=", `args="[page q]"`} {
+		if !strings.Contains(lines[0], want) {
+			t.Errorf("the line lacks %s:\n%s", want, lines[0])
+		}
+	}
+	// A tool the token cannot reach is audited too, as refused, with no group to name.
+	for _, want := range []string{"tool=list_runs", `group=""`, "outcome=refused", "args=[workflow]"} {
+		if !strings.Contains(lines[1], want) {
+			t.Errorf("the line lacks %s:\n%s", want, lines[1])
+		}
+	}
+	if strings.Contains(log.String(), "confidential-customer") {
+		t.Errorf("an argument's value reached the log:\n%s", log.String())
+	}
+	if strings.Contains(log.String(), mcpSecret) {
+		t.Error("the bearer reached the log")
+	}
+}
+
+// EVERY REQUEST TO /mcp IS COUNTED BY TOKEN AND OUTCOME, the series a gateway
+// exposes for its own tokens. A tool's refusal is a 200 of the protocol and
+// still counts as refused; a bearer that is no token counts as "unknown",
+// never as what was sent.
+func TestMCPCountsEveryRequestByTokenAndOutcome(t *testing.T) {
+	meter := &mcpMeter{}
+	var log bytes.Buffer
+	ui := listUILogging(slog.New(slog.NewTextHandler(&log, nil))).WithMCPMeter(meter)
+	s := mcpEngineOf(t, ui, mcpConfig(t, "name: brevis\ntools:\n  workflows: true\n"), mcpTokens{scopes: []string{"workflows"}})
+
+	for _, c := range []mcpCall{
+		{bearer: mcpSecret, body: `{"jsonrpc":"2.0","id":1,"method":"initialize"}`},
+		{bearer: mcpSecret, body: `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_workflows"}}`},
+		{bearer: mcpSecret, body: `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_workflows","arguments":{"page":0}}}`},
+		{bearer: mcpSecret, body: `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"no_such_tool"}}`},
+		{bearer: mcpSecret, body: `{"jsonrpc":"2.0","id":5,`},
+		{bearer: mcpSecret, method: http.MethodGet},
+		{bearer: "brv_a-guess-at-a-token", body: mcpPing},
+		{body: mcpPing},
+		{bearer: mcpSecret, body: mcpPing, header: map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"}},
+	} {
+		mcpDo(s, c)
+	}
+	want := []string{
+		"tok_1 ok", "tok_1 ok", "tok_1 refused", "tok_1 refused", "tok_1 refused", "tok_1 refused",
+		"unknown refused", "unknown refused",
+	}
+	// The cross-site request is refused by the server before any route: it is nobody's request to count.
+	if strings.Join(meter.counted, "|") != strings.Join(want, "|") {
+		t.Errorf("counted %q\n   want %q", meter.counted, want)
+	}
+	if strings.Contains(strings.Join(meter.counted, " ")+log.String(), "a-guess-at-a-token") {
+		t.Error("a bearer that was sent became a label or a log line")
+	}
+}
+
+// A route that failed counts as an error, and a token list that cannot be
+// read as an error of nobody in particular.
+func TestMCPCountsAFailureAsAnError(t *testing.T) {
+	meter := &mcpMeter{}
+	ui := api.NewUI(failingReads{}, nil, nil, nil, nil, catalogFake{}, branding.Default(), slog.New(slog.DiscardHandler)).WithMCPMeter(meter)
+	s := mcpEngineOf(t, ui, mcpConfig(t, "name: brevis\ntools:\n  workflows: true\n"), mcpTokens{scopes: []string{"workflows"}})
+	mcpDo(s, mcpCall{bearer: mcpSecret, body: `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_workflows"}}`})
+
+	down := &mcpMeter{}
+	ui = listUI().WithMCPMeter(down)
+	s = mcpEngineOf(t, ui, mcpConfig(t, "name: brevis\n"), mcpTokens{down: true})
+	mcpDo(s, mcpCall{bearer: mcpSecret, body: mcpPing})
+	if strings.Join(meter.counted, "|") != "tok_1 error" || strings.Join(down.counted, "|") != "unknown error" {
+		t.Errorf("counted %q and %q; want tok_1 error and unknown error", meter.counted, down.counted)
+	}
+}
+
+// Without an mcp.yml nothing is counted: there is no endpoint to have traffic.
+func TestMCPWithoutAFileCountsNothing(t *testing.T) {
+	meter := &mcpMeter{}
+	s := mcpEngineOf(t, listUI().WithMCPMeter(meter), nil, mcpTokens{})
+	mcpDo(s, mcpCall{bearer: mcpSecret, body: mcpPing})
+	if len(meter.counted) != 0 {
+		t.Errorf("counted %q", meter.counted)
 	}
 }

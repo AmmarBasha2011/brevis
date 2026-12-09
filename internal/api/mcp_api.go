@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
+	"time"
 
 	"brevis.sh/brevis/internal/auth"
 	"brevis.sh/brevis/internal/mcp"
@@ -16,6 +18,19 @@ import (
 // MCPAuth tells which mcp token a bearer is (mcp.TokenAuth).
 type MCPAuth interface {
 	Authenticate(ctx context.Context, bearer string) (mcp.Principal, error)
+}
+
+// MCPMeter counts a request made with a console token
+// (observability/metrics.Metrics).
+type MCPMeter interface {
+	TokenRequest(ctx context.Context, token, outcome string, elapsed time.Duration)
+}
+
+// WithMCPMeter counts every request to /mcp by token and outcome, the series
+// the gateways and the SQL APIs already expose for theirs.
+func (u *UI) WithMCPMeter(m MCPMeter) *UI {
+	u.mcpMeter = m
+	return u
 }
 
 // WithMCP turns /mcp on with what mcp.yml says. A nil cfg (no BREVIS_MCP_FILE)
@@ -30,6 +45,7 @@ func (u *UI) WithMCP(cfg *mcp.Config, tokens MCPAuth) *UI {
 		return u
 	}
 	u.mcpTools = mcp.NewRegistry(cfg, u.mcpDispatch, u.log)
+	u.mcpTools.Observe = u.mcpAudit
 	if err := u.mcpTools.Add(mcpReadTools()...); err != nil {
 		panic(err)
 	}
@@ -53,6 +69,19 @@ func (u *UI) mcp(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, codeNotFound)
 		return
 	}
+	// Counted by token, as a gateway counts its own. A bearer that is no
+	// token is "unknown": the label never carries what somebody sent.
+	start := time.Now()
+	token := "unknown"
+	seen := &mcpSeen{}
+	rec := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+	defer func() {
+		if u.mcpMeter != nil {
+			u.mcpMeter.TokenRequest(r.Context(), token, seen.outcomeOr(rec.status), time.Since(start))
+		}
+	}()
+	w = rec
+
 	// Server.crossSite already refuses this for a state-changing method; said
 	// here again for every method, because the handler is the whole check.
 	if !sameOrigin(r) {
@@ -76,8 +105,66 @@ func (u *UI) mcp(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusServiceUnavailable, codeUnavailable)
 		return
 	}
+	token = p.TokenID
 	srv := &mcp.Server{Name: u.mcpConfig.Name, Version: u.version, Instructions: u.mcpConfig.Instructions, Tools: u.mcpTools}
-	srv.ServeHTTP(w, r.WithContext(mcp.WithPrincipal(r.Context(), p)))
+	ctx := context.WithValue(mcp.WithPrincipal(r.Context(), p), mcpSeenKey{}, seen)
+	srv.ServeHTTP(w, r.WithContext(ctx))
+}
+
+// mcpSeen is what one request to /mcp turned out to be, written by the audit
+// of its tool call and read when the request is counted. A tool's refusal is a
+// 200 of the protocol, so the status alone would count it as ok.
+type mcpSeen struct{ outcome string }
+
+type mcpSeenKey struct{}
+
+// outcomeOr is the tool call's outcome, or the one the status says: ok below
+// 400, error from 500, refused between.
+func (s *mcpSeen) outcomeOr(status int) string {
+	switch {
+	case s.outcome != "":
+		return s.outcome
+	case status >= 500:
+		return mcp.OutcomeError
+	case status >= 400:
+		return mcp.OutcomeRefused
+	}
+	return mcp.OutcomeOK
+}
+
+// statusWriter remembers the status a handler answered with.
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusWriter) WriteHeader(status int) {
+	s.status = status
+	s.ResponseWriter.WriteHeader(status)
+}
+
+// mcpAudit is the audit trail of the tools: one line per call, with who
+// called what and how it went, and the NAMES of the arguments. Their values
+// stay out, except those a tool marks (mcp.Tool.Audit).
+func (u *UI) mcpAudit(ctx context.Context, c mcp.Call) {
+	if seen, ok := ctx.Value(mcpSeenKey{}).(*mcpSeen); ok {
+		seen.outcome = c.Outcome
+	}
+	attrs := []any{"token", c.Principal.TokenID, "token_name", c.Principal.Name, "tool", c.Tool, "group", string(c.Group),
+		"outcome", c.Outcome, "ms", c.Elapsed.Milliseconds(), "args", c.Args}
+	names := make([]string, 0, len(c.Audited))
+	for name := range c.Audited {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		attrs = append(attrs, "arg."+name, c.Audited[name])
+	}
+	if c.Err != nil {
+		u.log.Error("mcp call", append(attrs, "error", c.Err)...)
+		return
+	}
+	u.log.Info("mcp call", attrs...)
 }
 
 func mcpUnauthorized(w http.ResponseWriter) {
@@ -123,7 +210,7 @@ func (u *UI) mcpDispatch(ctx context.Context, p mcp.Principal, t mcp.Tool, args 
 		// Too large to hold, let alone to cut by rows.
 		return mcp.TooLarge(rec.size, mcpCaptureBytes), nil
 	}
-	return mcp.Result{Text: strings.TrimSpace(rec.body.String()), IsError: rec.status >= 300}, nil
+	return mcp.Result{Text: strings.TrimSpace(rec.body.String()), IsError: rec.status >= 300, Status: rec.status}, nil
 }
 
 // mcpCaptureBytes is the most of a route's answer the engine holds in memory
