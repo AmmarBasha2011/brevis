@@ -42,7 +42,7 @@ spec:
             seccompProfile: {type: RuntimeDefault}
           containers:
             - name: report
-              image: brevissh/brevis:0.49.0-worker
+              image: brevissh/brevis:0.49.1-worker
               # The window MATCHES the schedule above. 168h is seven days.
               args: ["report", "--window", "168h"]
               env:
