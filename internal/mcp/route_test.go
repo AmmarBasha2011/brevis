@@ -209,6 +209,40 @@ func TestRouteHoldsAFixedPlaceholderAndNestsTheBody(t *testing.T) {
 	}
 }
 
+// AN ARGUMENT MAY HAVE THE NAME OF A FIXED PLACEHOLDER: the path is the tool's
+// and the argument is the caller's, so an endpoint whose parameter is called
+// `name` is a tool like any other. The argument goes where it is bound (the
+// body), and no value of it moves the path. One bound nowhere is still
+// refused, as any argument is.
+func TestRouteAnArgumentMayShareAFixedPlaceholdersName(t *testing.T) {
+	text := &mcp.Schema{Type: "string"}
+	tool := mcp.Tool{
+		Name: "endpoint_crm_find_customer", Group: mcp.GroupEndpoints, Description: "Find a customer.",
+		Input: &mcp.Schema{Type: "object", Properties: map[string]*mcp.Schema{"name": text, "api": text}},
+		Route: mcp.Route{Method: "POST", Path: "/api/endpoints/{api}/{name}/call",
+			Fixed: map[string]string{"api": "crm", "name": "find_customer"},
+			Body:  []string{"name", "api"}, BodyUnder: "params"},
+	}
+	r := mcp.NewRegistry(registryConfig(t, "endpoints"), nil, quiet())
+	if err := r.Add(tool); err != nil {
+		t.Fatalf("a parameter called name or api was refused: %v", err)
+	}
+	req, err := tool.Route.Request(context.Background(), json.RawMessage(`{"name":"../other","api":"another-api"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(req.Body)
+	if req.URL.Path != "/api/endpoints/crm/find_customer/call" ||
+		string(body) != `{"params":{"api":"another-api","name":"../other"}}` {
+		t.Errorf("%s %s; the path is the tool's and the arguments are the body's", req.URL.Path, body)
+	}
+
+	tool.Name, tool.Route.Body = "endpoint_crm_unbound", []string{"api"}
+	if err := r.Add(tool); err == nil {
+		t.Error("an argument that only shares a fixed placeholder's name, bound nowhere, was registered")
+	}
+}
+
 // TWO TOOLS OF ONE ROUTE differ by a field the tool holds: the caller has no
 // argument for it, so "pause" cannot be made to resume.
 func TestRouteSetsTheBodyFieldsTheToolHolds(t *testing.T) {

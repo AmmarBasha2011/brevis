@@ -28,7 +28,8 @@ type Route struct {
 	Rename map[string]string
 	// Fixed fills placeholders of the path with values the TOOL holds, for
 	// a tool that is one row of a list (one published endpoint): the caller
-	// has no argument for them and cannot aim the tool at another row.
+	// has no argument for them and cannot aim the tool at another row. An
+	// argument may have the same name; it never reaches the path.
 	Fixed map[string]string
 	// BodyUnder, when set, nests the body's arguments in an object under
 	// this key, each as text: the shape of a route that takes a form's

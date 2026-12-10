@@ -160,6 +160,40 @@ func TestMCPAnEndpointToolCallsItsAPIWithTheArguments(t *testing.T) {
 	}
 }
 
+// A PARAMETER CALLED `name` OR `api` IS A PARAMETER: the route behind every
+// endpoint tool has placeholders of those names, which are the tool's own,
+// and an endpoint that looks a customer up by name is still a tool. The
+// arguments reach the API; the endpoint called is the tool's.
+func TestMCPAnEndpointWithAParameterCalledNameOrAPIIsATool(t *testing.T) {
+	var got *http.Request
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r
+		_, _ = w.Write([]byte(`{"data":[{"id":7}]}`))
+	}))
+	defer srv.Close()
+	find := catalog.Endpoint{Name: "find_customer", Path: "/v1/find_customer", Tenant: "key",
+		MCP: &catalog.EndpointMCP{Description: "Find a customer by a loosely typed name."},
+		Params: []catalog.EndpointParam{
+			{Name: "name", Type: "string", MaxLen: 128, Required: true, Description: "The name as typed."},
+			{Name: "api", Type: "string", MaxLen: 32},
+		}}
+	p := mcpPublished()
+	p.all = append(p.all, postgres.PublishedEndpoint{API: "metrics-api", Name: find.Name, Path: find.Path,
+		Tenant: "key", Endpoint: find, PublishedAt: time.Now()})
+	s := mcpEndpoints(t, p, srv.URL, nil)
+
+	if mcpListed(t, s)["endpoint_metrics_api_find_customer"] == nil {
+		t.Fatal("an endpoint with a parameter called name is not a tool")
+	}
+	out, isError := mcpTool(t, s, "endpoint_metrics_api_find_customer", `{"name":"clicks","api":"v2"}`)
+	if isError || got == nil {
+		t.Fatalf("answer = %v, error %v", out, isError)
+	}
+	if q := got.URL.Query(); got.URL.Path != "/v1/find_customer" || q.Get("name") != "clicks" || q.Get("api") != "v2" {
+		t.Errorf("the API was asked %s; want find_customer with its two parameters", got.URL)
+	}
+}
+
 // A token without the endpoints scope has none of these tools, the
 // endpoint's included.
 func TestMCPEndpointToolsNeedTheEndpointsScope(t *testing.T) {
