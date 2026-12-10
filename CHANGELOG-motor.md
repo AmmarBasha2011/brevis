@@ -16,7 +16,7 @@ The engine's tag is `vX.Y.Z`, with no prefix; the SDK's carries `sdk/`.
 
 ---
 
-## [Unreleased]
+## [0.49.1] — 2026-12-10
 
 ### Fixed: an endpoint with a parameter called `name` or `api` is an MCP tool
 
