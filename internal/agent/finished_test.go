@@ -48,7 +48,29 @@ func finish(t *testing.T, a *agent.Agent, id, command string) []remote.Line {
 		t.Fatal(err)
 	}
 	defer func() { _ = stream.Close() }()
-	return lines(t, stream)
+	ls := lines(t, stream)
+	moved(t, a, id)
+	return ls
+}
+
+// moved waits until the execution is in the finished set.
+//
+// The exit line is written before the execution moves (agent.go, in Start: the
+// move happens in the goroutine that ended the step, so a resume that arrives
+// with the exit line still on its way is not refused). So `finish` returning
+// only means the line was read, not that the move happened: a test that
+// advances its clock next can advance it before `finishedAt` is stamped, and
+// two executions then share a timestamp or get them out of order. Wait for the
+// move, so what the caller does next sees the state it is about.
+func moved(t *testing.T, a *agent.Agent, id string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !a.Finished(id) {
+		if time.Now().After(deadline) {
+			t.Fatalf("execution %q never moved to the finished set", id)
+		}
+		time.Sleep(time.Millisecond)
+	}
 }
 
 func exitOf(ls []remote.Line) (int, bool) {

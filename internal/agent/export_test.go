@@ -22,3 +22,14 @@ func (a *Agent) PersistDropped(id string) {
 // process: its cases are about clocks, and a real process cannot be made to
 // start on a chosen fraction of a second.
 func StartMatches(recorded, reported time.Time) bool { return startMatches(recorded, reported) }
+
+// Finished reports whether an execution has moved out of `runs` into the
+// finished set. The move happens in the goroutine that ended the step, after
+// the exit line is in the ring, so a test that reads retention next is
+// otherwise racing it.
+func (a *Agent) Finished(id string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	_, done := a.finished[id]
+	return done
+}
