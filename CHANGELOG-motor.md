@@ -16,6 +16,12 @@ The engine's tag is `vX.Y.Z`, with no prefix; the SDK's carries `sdk/`.
 
 ---
 
+## [Unreleased]
+
+### Fixed: an endpoint with a parameter called `name` or `api` is an MCP tool
+
+- An endpoint that asked to be a tool (`mcp:`) and declared a parameter called `name` or `api` was left out of `tools/list`, with only a WARN in the engine's log: the route behind every endpoint tool has placeholders of those names, and the check refused an argument that shared one. The placeholders are the tool's own and the parameters travel in the body, so there was no conflict to refuse. An argument may now have the name of a placeholder the tool fills; it never reaches the path. ([#312](https://github.com/brevis-sh/brevis/issues/312))
+
 ## [0.49.0] — 2026-12-09
 
 ### Added: an MCP endpoint, off until a file and a token turn it on

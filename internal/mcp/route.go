@@ -43,9 +43,9 @@ func (rt Route) check(in *Schema) error {
 	for _, m := range placeholder.FindAllStringSubmatch(rt.Path, -1) {
 		name := m[1]
 		if _, fixed := rt.Fixed[name]; fixed {
-			if _, also := in.Properties[name]; also {
-				return fmt.Errorf("route: {%s} is fixed by the tool and cannot be an argument too", name)
-			}
+			// The tool's, not the caller's: an argument of the same name
+			// (an endpoint's parameter called `name`) is another thing, and
+			// is held to the rule below like any other.
 			continue
 		}
 		p, ok := in.Properties[name]
@@ -111,9 +111,9 @@ func (rt Route) Request(ctx context.Context, args json.RawMessage) (*http.Reques
 	path := placeholder.ReplaceAllStringFunc(rt.Path, func(ph string) string {
 		m := placeholder.FindStringSubmatch(ph)
 		name, rest := m[1], m[2] != ""
-		value := scalar(in[name])
-		if fixed, ok := rt.Fixed[name]; ok {
-			value = fixed
+		value, fixed := rt.Fixed[name]
+		if !fixed {
+			value = scalar(in[name])
 		}
 		segments := []string{value}
 		if rest {
